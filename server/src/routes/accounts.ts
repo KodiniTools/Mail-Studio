@@ -9,7 +9,12 @@ import { verifySmtp } from '../mail/smtp.js';
 import type { StoredAccount } from '../store.js';
 
 const endpointSchema = z.object({
-  host: z.string().trim().min(1).max(253).regex(/^[a-zA-Z0-9.-]+$/, 'Ungueltiger Hostname'),
+  host: z
+    .string()
+    .trim()
+    .min(1)
+    .max(253)
+    .regex(/^[a-zA-Z0-9.-]+$/, 'Ungueltiger Hostname'),
   port: z.number().int().min(1).max(65535),
   secure: z.boolean(),
 });

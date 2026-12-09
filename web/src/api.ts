@@ -115,9 +115,12 @@ export const api = {
   // Der Verbindungstest gegen IMAP und SMTP kann dauern.
   createAccount: (input: NewAccountInput) =>
     request<{ account: Account }>('accounts', { method: 'POST', json: input, timeoutMs: 60_000 }),
-  updateAccount: (id: string, patch: Partial<Pick<Account, 'label' | 'fromName' | 'signature'>> & { password?: string }) =>
-    request<{ account: Account }>(`accounts/${enc(id)}`, { method: 'PATCH', json: patch, timeoutMs: 60_000 }),
-  testAccount: (id: string) => request<{ ok: true }>(`accounts/${enc(id)}/test`, { method: 'POST', json: {}, timeoutMs: 60_000 }),
+  updateAccount: (
+    id: string,
+    patch: Partial<Pick<Account, 'label' | 'fromName' | 'signature'>> & { password?: string },
+  ) => request<{ account: Account }>(`accounts/${enc(id)}`, { method: 'PATCH', json: patch, timeoutMs: 60_000 }),
+  testAccount: (id: string) =>
+    request<{ ok: true }>(`accounts/${enc(id)}/test`, { method: 'POST', json: {}, timeoutMs: 60_000 }),
   deleteAccount: (id: string) => request<{ ok: true }>(`accounts/${enc(id)}`, { method: 'DELETE' }),
   microsoftStartUrl: (label: string) => `${API_BASE}oauth/microsoft/start?label=${enc(label)}`,
 

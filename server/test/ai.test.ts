@@ -16,7 +16,9 @@ function att(filename: string, contentType: string, size = 10, inline = false): 
 }
 
 function textOf(blocks: unknown[]): string {
-  return blocks.map((b) => ((b as { type: string; text?: string }).type === 'text' ? (b as { text: string }).text : '')).join('\n');
+  return blocks
+    .map((b) => ((b as { type: string; text?: string }).type === 'text' ? (b as { text: string }).text : ''))
+    .join('\n');
 }
 
 describe('selectAttachments', () => {

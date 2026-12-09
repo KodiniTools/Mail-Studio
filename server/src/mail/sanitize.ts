@@ -31,14 +31,44 @@ export function sanitizeMailHtml(input: string, opts: { allowRemoteImages: boole
     nonTextTags: NON_TEXT_TAGS,
     allowedTags: [
       ...sanitizeHtml.defaults.allowedTags,
-      'img', 'style', 'center', 'font', 'h1', 'h2', 'u', 'del', 'ins', 'address', 'strike',
+      'img',
+      'style',
+      'center',
+      'font',
+      'h1',
+      'h2',
+      'u',
+      'del',
+      'ins',
+      'address',
+      'strike',
     ],
     allowVulnerableTags: true,
     allowedAttributes: {
       '*': [
-        'style', 'class', 'align', 'valign', 'width', 'height', 'bgcolor', 'color', 'dir', 'lang',
-        'title', 'border', 'cellpadding', 'cellspacing', 'colspan', 'rowspan', 'face', 'size',
-        'id', 'nowrap', 'role', 'aria-hidden', 'aria-label',
+        'style',
+        'class',
+        'align',
+        'valign',
+        'width',
+        'height',
+        'bgcolor',
+        'color',
+        'dir',
+        'lang',
+        'title',
+        'border',
+        'cellpadding',
+        'cellspacing',
+        'colspan',
+        'rowspan',
+        'face',
+        'size',
+        'id',
+        'nowrap',
+        'role',
+        'aria-hidden',
+        'aria-label',
       ],
       a: ['href', 'name', 'target', 'rel'],
       img: ['src', 'alt', 'width', 'height', 'data-blocked'],
@@ -89,8 +119,7 @@ export function sanitizeMailHtml(input: string, opts: { allowRemoteImages: boole
 export function extractBodyBackground(input: string): string | null {
   const body = /<body\b([^>]*)>/i.exec(input)?.[1];
   if (!body) return null;
-  const attr = (name: string) =>
-    new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(body);
+  const attr = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(body);
   const style = attr('style');
   const css = style ? (style[1] ?? style[2] ?? style[3] ?? '') : '';
   const fromStyle = /(?:^|;)\s*background(?:-color)?\s*:\s*([^;!]+)/i.exec(css)?.[1]?.trim();

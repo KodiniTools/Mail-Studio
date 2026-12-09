@@ -13,7 +13,8 @@ describe('sanitizeMailHtml', () => {
   });
 
   it('blockiert externe Bilder und zaehlt sie', () => {
-    const input = '<img src="https://tracker.example/p.gif" alt="x"><img src="http://a.example/b.png"><img src="data:image/png;base64,AAAA">';
+    const input =
+      '<img src="https://tracker.example/p.gif" alt="x"><img src="http://a.example/b.png"><img src="data:image/png;base64,AAAA">';
     const blocked = sanitizeMailHtml(input, { allowRemoteImages: false });
     expect(blocked.blockedImages).toBe(2);
     expect(blocked.html).not.toContain('tracker.example');
@@ -24,15 +25,19 @@ describe('sanitizeMailHtml', () => {
   });
 
   it('entfernt externe url() aus CSS, solange Bilder gesperrt sind', () => {
-    const input = '<style>.a{background:url("https://t.example/x.png")}</style><div style="background-image:url(https://t.example/y.png)">a</div>';
+    const input =
+      '<style>.a{background:url("https://t.example/x.png")}</style><div style="background-image:url(https://t.example/y.png)">a</div>';
     expect(sanitizeMailHtml(input, { allowRemoteImages: false }).html).not.toContain('t.example');
     expect(sanitizeMailHtml(input, { allowRemoteImages: true }).html).toContain('t.example');
   });
 
   it('macht Links sicher und entfernt relative Ziele', () => {
-    const { html } = sanitizeMailHtml('<a href="https://example.com">a</a><a href="/api/auth/logout">b</a><img src="/api/x">', {
-      allowRemoteImages: true,
-    });
+    const { html } = sanitizeMailHtml(
+      '<a href="https://example.com">a</a><a href="/api/auth/logout">b</a><img src="/api/x">',
+      {
+        allowRemoteImages: true,
+      },
+    );
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer nofollow"');
     expect(html).not.toContain('/api/');
@@ -52,9 +57,12 @@ describe('sanitizeMailHtml', () => {
   });
 
   it('erhaelt Sprungmarken innerhalb der Mail, aber keine relativen Links', () => {
-    const { html } = sanitizeMailHtml('<a href="#teil-2">Sprung</a><h2 id="teil-2">Teil 2</h2><a href="#x y">kaputt</a>', {
-      allowRemoteImages: false,
-    });
+    const { html } = sanitizeMailHtml(
+      '<a href="#teil-2">Sprung</a><h2 id="teil-2">Teil 2</h2><a href="#x y">kaputt</a>',
+      {
+        allowRemoteImages: false,
+      },
+    );
     expect(html).toContain('<a href="#teil-2" target="_self">Sprung</a>');
     expect(html).toContain('<h2 id="teil-2">');
     expect(html).toContain('<a target="_blank" rel="noopener noreferrer nofollow">kaputt</a>');
@@ -90,9 +98,13 @@ describe('sanitizeMailHtml', () => {
   });
 
   it('uebernimmt die Hintergrundfarbe des body als Regel', () => {
-    const { html } = sanitizeMailHtml('<html><body bgcolor="#1d2b44"><p>x</p></body></html>', { allowRemoteImages: false });
+    const { html } = sanitizeMailHtml('<html><body bgcolor="#1d2b44"><p>x</p></body></html>', {
+      allowRemoteImages: false,
+    });
     expect(html.startsWith('<style>html,body{background-color:#1d2b44}</style>')).toBe(true);
-    expect(extractBodyBackground('<body style="margin:0; background-color: rgb(244, 243, 241)">')).toBe('rgb(244, 243, 241)');
+    expect(extractBodyBackground('<body style="margin:0; background-color: rgb(244, 243, 241)">')).toBe(
+      'rgb(244, 243, 241)',
+    );
     expect(extractBodyBackground('<body style="background:url(x.png) #333" bgcolor=white>')).toBe('white');
     expect(extractBodyBackground('<body bgcolor="red;}</style><script>">')).toBeNull();
     expect(extractBodyBackground('<p>kein body</p>')).toBeNull();

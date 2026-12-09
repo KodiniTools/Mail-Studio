@@ -21,9 +21,24 @@ const PNG = Buffer.from(
 );
 
 async function main(): Promise<void> {
-  const pymap = spawn('pymap', ['--host', '127.0.0.1', '--port', String(IMAP_PORT), '--cert', process.env.IMAP_CERT ?? '/tmp/imap-cert.pem', '--key', process.env.IMAP_KEY ?? '/tmp/imap-key.pem', 'dict', '--demo-data'], {
-    stdio: 'ignore',
-  });
+  const pymap = spawn(
+    'pymap',
+    [
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(IMAP_PORT),
+      '--cert',
+      process.env.IMAP_CERT ?? '/tmp/imap-cert.pem',
+      '--key',
+      process.env.IMAP_KEY ?? '/tmp/imap-key.pem',
+      'dict',
+      '--demo-data',
+    ],
+    {
+      stdio: 'ignore',
+    },
+  );
   const smtpInbox: { to: string[]; raw: string }[] = [];
   const smtp = new SMTPServer({
     disabledCommands: ['STARTTLS'],
@@ -48,7 +63,14 @@ async function main(): Promise<void> {
     // Warten, bis pymap Verbindungen annimmt, dann eine Testmail ablegen.
     let seed: ImapFlow | null = null;
     for (let i = 0; i < 40 && !seed; i += 1) {
-      const c = new ImapFlow({ host: '127.0.0.1', port: IMAP_PORT, secure: false, auth: { user: 'demouser', pass: 'demopass' }, logger: false, tls: { rejectUnauthorized: false } });
+      const c = new ImapFlow({
+        host: '127.0.0.1',
+        port: IMAP_PORT,
+        secure: false,
+        auth: { user: 'demouser', pass: 'demopass' },
+        logger: false,
+        tls: { rejectUnauthorized: false },
+      });
       c.on('error', () => undefined);
       try {
         await c.connect();
@@ -82,7 +104,11 @@ async function main(): Promise<void> {
       const res = await app.request(path, { ...init, cookie });
       const text = await res.text();
       let json: any = null;
-      try { json = JSON.parse(text); } catch { /* binaer */ }
+      try {
+        json = JSON.parse(text);
+      } catch {
+        /* binaer */
+      }
       return { status: res.status, json, text, headers: res.headers };
     };
     const endpoints = {
@@ -90,15 +116,46 @@ async function main(): Promise<void> {
       smtp: { host: '127.0.0.1', port: smtpPort, secure: false },
     };
 
-    const wrong = await api('/api/accounts', { method: 'POST', json: { provider: 'imap', label: 'Demo', email: 'demouser@example.com', user: 'demouser', password: 'falsch', ...endpoints } });
+    const wrong = await api('/api/accounts', {
+      method: 'POST',
+      json: {
+        provider: 'imap',
+        label: 'Demo',
+        email: 'demouser@example.com',
+        user: 'demouser',
+        password: 'falsch',
+        ...endpoints,
+      },
+    });
     assert.equal(wrong.status, 400, wrong.text);
     assert.match(wrong.json.error, /^IMAP: Anmeldung/);
     step('falsches Passwort wird beim Verbinden abgelehnt');
 
-    const created = await api('/api/accounts', { method: 'POST', json: { provider: 'imap', label: 'Demo', email: 'demouser@example.com', fromName: 'Demo User', user: 'demouser', password: 'demopass', ...endpoints } });
+    const created = await api('/api/accounts', {
+      method: 'POST',
+      json: {
+        provider: 'imap',
+        label: 'Demo',
+        email: 'demouser@example.com',
+        fromName: 'Demo User',
+        user: 'demouser',
+        password: 'demopass',
+        ...endpoints,
+      },
+    });
     assert.equal(created.status, 201, created.text);
     const id = created.json.account.id as string;
-    const dup = await api('/api/accounts', { method: 'POST', json: { provider: 'imap', label: 'Demo', email: 'demouser@example.com', user: 'demouser', password: 'demopass', ...endpoints } });
+    const dup = await api('/api/accounts', {
+      method: 'POST',
+      json: {
+        provider: 'imap',
+        label: 'Demo',
+        email: 'demouser@example.com',
+        user: 'demouser',
+        password: 'demopass',
+        ...endpoints,
+      },
+    });
     assert.equal(dup.status, 409);
     step('Konto verbunden (IMAP + SMTP geprueft), Duplikat abgelehnt');
 
@@ -106,7 +163,10 @@ async function main(): Promise<void> {
     assert.equal(folders.status, 200, folders.text);
     const paths = folders.json.folders.map((f: any) => f.path);
     assert.equal(paths[0], 'INBOX');
-    console.log('    Ordner:', folders.json.folders.map((f: any) => `${f.path}[${f.specialUse ?? '-'} ${f.unseen}/${f.total}]`).join(', '));
+    console.log(
+      '    Ordner:',
+      folders.json.folders.map((f: any) => `${f.path}[${f.specialUse ?? '-'} ${f.unseen}/${f.total}]`).join(', '),
+    );
     step('Ordnerliste');
 
     const list = await api(`/api/accounts/${id}/messages?folder=INBOX&pageSize=2`);
@@ -150,7 +210,9 @@ async function main(): Promise<void> {
     assert.match(withImages.json.message.html, /tracker\.example/);
     step('Nachricht: HTML bereinigt, externe Bilder gesperrt bzw. auf Wunsch geladen, eingebettetes Bild sichtbar');
 
-    const att = await app.request(`/api/accounts/${id}/messages/${top.uid}/attachments/${pdfIndex}?folder=INBOX`, { cookie });
+    const att = await app.request(`/api/accounts/${id}/messages/${top.uid}/attachments/${pdfIndex}?folder=INBOX`, {
+      cookie,
+    });
     assert.equal(att.status, 200);
     assert.equal(att.headers.get('content-type'), 'application/octet-stream');
     assert.match(att.headers.get('content-disposition') ?? '', /^attachment; filename="?offerte\.pdf/);
@@ -159,25 +221,49 @@ async function main(): Promise<void> {
     step('Anhang byte-genau, nur als Download ausgeliefert');
 
     assert.equal(m.seen, false);
-    assert.equal((await api(`/api/accounts/${id}/messages/${top.uid}/seen`, { method: 'POST', json: { folder: 'INBOX', seen: true } })).status, 200);
+    assert.equal(
+      (
+        await api(`/api/accounts/${id}/messages/${top.uid}/seen`, {
+          method: 'POST',
+          json: { folder: 'INBOX', seen: true },
+        })
+      ).status,
+      200,
+    );
     const afterSeen = await api(`/api/accounts/${id}/messages?folder=INBOX&pageSize=1`);
     assert.equal(afterSeen.json.items[0].seen, true);
     step('als gelesen markieren');
 
-    const ai = await api('/api/ai/process', { method: 'POST', json: { action: 'attachments', accountId: id, source: { folder: 'INBOX', uid: top.uid } } });
+    const ai = await api('/api/ai/process', {
+      method: 'POST',
+      json: { action: 'attachments', accountId: id, source: { folder: 'INBOX', uid: top.uid } },
+    });
     assert.equal(ai.status, 200, ai.text);
     assert.deepEqual(ai.json.usedAttachments, ['offerte.pdf']);
     const prompt = app.ai.prompts.at(-1)!;
     assert.ok(prompt.content.some((b) => b.type === 'document'));
     assert.ok(!prompt.content.some((b) => b.type === 'image'), 'eingebettetes Logo darf nicht mitgehen');
     assert.ok(prompt.content.some((b) => b.type === 'text' && b.text.includes('Offerte Küche')));
-    const reply = await api('/api/ai/process', { method: 'POST', json: { action: 'reply', accountId: id, source: { folder: 'INBOX', uid: top.uid }, instruction: 'zusagen' } });
+    const reply = await api('/api/ai/process', {
+      method: 'POST',
+      json: { action: 'reply', accountId: id, source: { folder: 'INBOX', uid: top.uid }, instruction: 'zusagen' },
+    });
     assert.equal(reply.json.text, 'KI-Antwort');
     assert.ok(!app.ai.prompts.at(-1)!.content.some((b) => b.type === 'document'), 'Anhaenge nur auf Wunsch');
     step('KI-Anfrage: Mail + PDF werden uebergeben (KI selbst hier simuliert)');
 
     const form = new FormData();
-    form.set('payload', JSON.stringify({ mode: 'reply', to: ['kundin@example.org'], bcc: ['archiv@example.org'], subject: 'Re: Offerte Küche', text: 'Danke, passt.', original: { folder: 'INBOX', uid: top.uid } }));
+    form.set(
+      'payload',
+      JSON.stringify({
+        mode: 'reply',
+        to: ['kundin@example.org'],
+        bcc: ['archiv@example.org'],
+        subject: 'Re: Offerte Küche',
+        text: 'Danke, passt.',
+        original: { folder: 'INBOX', uid: top.uid },
+      }),
+    );
     form.append('attachments', new Blob([PDF], { type: 'application/pdf' }), 'bestätigung.pdf');
     const sent = await api(`/api/accounts/${id}/send`, { method: 'POST', body: form });
     assert.equal(sent.status, 200, sent.text);
@@ -190,14 +276,31 @@ async function main(): Promise<void> {
     const sentFolder = folders.json.folders.find((f: any) => f.specialUse === '\\Sent').path;
     const sentList = await api(`/api/accounts/${id}/messages?folder=${encodeURIComponent(sentFolder)}&pageSize=1`);
     assert.equal(sentList.json.items[0].subject, 'Re: Offerte Küche');
-    const sentDetail = await api(`/api/accounts/${id}/messages/${sentList.json.items[0].uid}?folder=${encodeURIComponent(sentFolder)}`);
-    assert.deepEqual(sentDetail.json.message.attachments.map((a: any) => a.filename), ['bestätigung.pdf']);
+    const sentDetail = await api(
+      `/api/accounts/${id}/messages/${sentList.json.items[0].uid}?folder=${encodeURIComponent(sentFolder)}`,
+    );
+    assert.deepEqual(
+      sentDetail.json.message.attachments.map((a: any) => a.filename),
+      ['bestätigung.pdf'],
+    );
     const answered = await api(`/api/accounts/${id}/messages?folder=INBOX&pageSize=1`);
     assert.equal(answered.json.items[0].answered, true);
-    step('Antwort gesendet: Umschlag, Kopfzeilen, Anhang mit Umlaut, Ablage in Gesendet, Original als beantwortet markiert');
+    step(
+      'Antwort gesendet: Umschlag, Kopfzeilen, Anhang mit Umlaut, Ablage in Gesendet, Original als beantwortet markiert',
+    );
 
     const fwd = new FormData();
-    fwd.set('payload', JSON.stringify({ mode: 'forward', to: ['kollege@example.org'], subject: 'Fwd: Offerte Küche', text: 'zur Info', original: { folder: 'INBOX', uid: top.uid }, forwardAttachments: true }));
+    fwd.set(
+      'payload',
+      JSON.stringify({
+        mode: 'forward',
+        to: ['kollege@example.org'],
+        subject: 'Fwd: Offerte Küche',
+        text: 'zur Info',
+        original: { folder: 'INBOX', uid: top.uid },
+        forwardAttachments: true,
+      }),
+    );
     assert.equal((await api(`/api/accounts/${id}/send`, { method: 'POST', body: fwd })).status, 200);
     assert.match(smtpInbox.at(-1)!.raw, /filename=offerte\.pdf/);
     assert.doesNotMatch(smtpInbox.at(-1)!.raw, /logo\.png/);
@@ -209,7 +312,10 @@ async function main(): Promise<void> {
     step('Senden ohne Empfaenger -> 400');
 
     // Der Papierkorb der pymap-Demodaten ist schreibgeschuetzt: das muss als klarer Fehler ankommen.
-    const trash = await api(`/api/accounts/${id}/messages/${top.uid}/trash`, { method: 'POST', json: { folder: 'INBOX' } });
+    const trash = await api(`/api/accounts/${id}/messages/${top.uid}/trash`, {
+      method: 'POST',
+      json: { folder: 'INBOX' },
+    });
     assert.equal(trash.status, 502, trash.text);
     assert.match(trash.json.error, /Verschieben nach "Trash" abgelehnt/);
     assert.equal((await api(`/api/accounts/${id}/messages?folder=INBOX&q=Offerte`)).json.total, 1);
@@ -218,7 +324,10 @@ async function main(): Promise<void> {
     const stored = app.ctx.store.getAccount(id)!;
     await app.ctx.imap.moveMessage(stored, 'INBOX', top.uid, sentFolder);
     assert.equal((await api(`/api/accounts/${id}/messages?folder=INBOX&q=Offerte`)).json.total, 0);
-    assert.equal((await api(`/api/accounts/${id}/messages?folder=${encodeURIComponent(sentFolder)}&q=Offerte`)).json.total, 3);
+    assert.equal(
+      (await api(`/api/accounts/${id}/messages?folder=${encodeURIComponent(sentFolder)}&q=Offerte`)).json.total,
+      3,
+    );
     step('Verschieben in einen beschreibbaren Ordner');
 
     // Verbindung serverseitig kappen: die naechste Anfrage muss sich selbst erholen.

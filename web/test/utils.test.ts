@@ -43,7 +43,10 @@ const msg: MessageDetail = {
 
 describe('parseAddressList', () => {
   it('trennt an Komma, Semikolon und Zeilenumbruch, liest "Name <adresse>"', () => {
-    expect(parseAddressList('A <a@b.ch>, c@d.ch; E@F.ch\n')).toEqual({ valid: ['a@b.ch', 'c@d.ch', 'e@f.ch'], invalid: [] });
+    expect(parseAddressList('A <a@b.ch>, c@d.ch; E@F.ch\n')).toEqual({
+      valid: ['a@b.ch', 'c@d.ch', 'e@f.ch'],
+      invalid: [],
+    });
   });
   it('meldet ungueltige Eintraege und entfernt Doppelte', () => {
     expect(parseAddressList('a@b.ch, kaputt, a@b.ch, x@y')).toEqual({ valid: ['a@b.ch'], invalid: ['kaputt', 'x@y'] });

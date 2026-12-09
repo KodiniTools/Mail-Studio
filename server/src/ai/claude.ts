@@ -287,7 +287,8 @@ export class ClaudeRunner implements AiRunner {
       if (err instanceof Anthropic.APIError) {
         const status = typeof err.status === 'number' ? err.status : 0;
         if (status === 401) throw new HttpError(502, 'Claude-API lehnt den Schluessel ab (ANTHROPIC_API_KEY pruefen).');
-        if (status === 404) throw new HttpError(502, `Modell "${this.model}" nicht gefunden (ANTHROPIC_MODEL pruefen).`);
+        if (status === 404)
+          throw new HttpError(502, `Modell "${this.model}" nicht gefunden (ANTHROPIC_MODEL pruefen).`);
         if (status === 413) throw new HttpError(502, 'Anfrage an Claude ist zu gross (Anhaenge reduzieren).');
         if (status === 429) throw new HttpError(502, 'Claude-API: Rate-Limit erreicht. Bitte kurz warten.');
         throw new HttpError(502, `Claude-API-Fehler${status ? ` (${status})` : ''}: ${err.message}`);

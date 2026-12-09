@@ -164,9 +164,7 @@ export class ImapService {
     const pending = this.clients.get(accountId);
     this.clients.delete(accountId);
     this.specialFolders.delete(accountId);
-    void pending
-      ?.then((client) => client.logout().catch(() => client.close()))
-      .catch(() => undefined);
+    void pending?.then((client) => client.logout().catch(() => client.close())).catch(() => undefined);
   }
 
   forgetCache(accountId: string): void {

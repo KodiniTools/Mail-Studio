@@ -36,7 +36,10 @@ function onSent(warning: string | null): void {
     <div class="card max-w-[460px] p-8 text-center">
       <Inbox :size="34" :stroke-width="1.8" class="mx-auto mb-3 text-link" />
       <h1 class="mb-2 text-[24px]">Noch kein Postfach verbunden</h1>
-      <p class="mb-6 text-muted-foreground">Verbinden Sie Gmail, Outlook oder ein eigenes Postfach. Die E-Mails bleiben beim Anbieter und werden nur zum Anzeigen abgerufen.</p>
+      <p class="mb-6 text-muted-foreground">
+        Verbinden Sie Gmail, Outlook oder ein eigenes Postfach. Die E-Mails bleiben beim Anbieter und werden nur zum
+        Anzeigen abgerufen.
+      </p>
       <RouterLink :to="{ name: 'accounts' }" class="btn btn-primary btn-lg no-underline">Postfach verbinden</RouterLink>
     </div>
   </div>
@@ -45,7 +48,9 @@ function onSent(warning: string | null): void {
     <div v-if="mail.error" class="notice notice-error m-3 mb-0 flex items-center gap-2" role="alert">
       <span class="flex-1">{{ mail.error }}</span>
       <button class="btn btn-sm" @click="mail.refresh()">Erneut versuchen</button>
-      <button class="btn btn-ghost btn-icon !h-8 !w-8" aria-label="Meldung schließen" @click="mail.clearError()"><X :size="16" /></button>
+      <button class="btn btn-ghost btn-icon !h-8 !w-8" aria-label="Meldung schließen" @click="mail.clearError()">
+        <X :size="16" />
+      </button>
     </div>
     <p v-if="notice" class="notice notice-success m-3 mb-0" role="status">{{ notice }}</p>
 
@@ -67,7 +72,10 @@ function onSent(warning: string | null): void {
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-3">
           <p class="eyebrow px-2 pb-1">Ordner</p>
-          <div v-if="mail.foldersLoading && mail.folders.length === 0" class="flex items-center gap-2 px-2 py-2 text-[13.5px] text-muted-foreground">
+          <div
+            v-if="mail.foldersLoading && mail.folders.length === 0"
+            class="flex items-center gap-2 px-2 py-2 text-[13.5px] text-muted-foreground"
+          >
             <LoaderCircle :size="15" class="spin" /> wird geladen
           </div>
           <button
@@ -86,7 +94,10 @@ function onSent(warning: string | null): void {
         </div>
       </nav>
 
-      <div class="w-full shrink-0 border-r border-border md:w-[360px] xl:w-[400px]" :class="mail.selectedUid !== null ? 'hidden md:block' : ''">
+      <div
+        class="w-full shrink-0 border-r border-border md:w-[360px] xl:w-[400px]"
+        :class="mail.selectedUid !== null ? 'hidden md:block' : ''"
+      >
         <MessageList />
       </div>
       <div class="min-w-0 flex-1" :class="mail.selectedUid === null ? 'hidden md:block' : ''">
@@ -94,6 +105,12 @@ function onSent(warning: string | null): void {
       </div>
     </div>
 
-    <ComposeDialog v-if="mail.compose" :key="JSON.stringify(mail.compose.original ?? null) + mail.compose.mode" :draft="mail.compose" @close="mail.closeCompose()" @sent="onSent" />
+    <ComposeDialog
+      v-if="mail.compose"
+      :key="JSON.stringify(mail.compose.original ?? null) + mail.compose.mode"
+      :draft="mail.compose"
+      @close="mail.closeCompose()"
+      @sent="onSent"
+    />
   </div>
 </template>

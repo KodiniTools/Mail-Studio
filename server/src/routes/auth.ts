@@ -3,13 +3,7 @@ import { z } from 'zod';
 import type { AppContext } from '../app.js';
 import { verifyPassword } from '../crypto.js';
 import { HttpError } from '../errors.js';
-import {
-  clearSessionCookie,
-  createSessionToken,
-  isAuthenticated,
-  LoginLimiter,
-  setSessionCookie,
-} from '../session.js';
+import { clearSessionCookie, createSessionToken, isAuthenticated, LoginLimiter, setSessionCookie } from '../session.js';
 import { verifyTotp } from '../totp.js';
 
 const loginSchema = z.object({
@@ -37,16 +31,12 @@ export function authRoutes(ctx: AppContext): Router {
     }
     const body = loginSchema.parse(req.body);
     const auth = store.getAuth();
-    if (!auth) throw new HttpError(503, 'Login ist noch nicht eingerichtet. Auf dem Server "npm run setup" ausfuehren.');
+    if (!auth)
+      throw new HttpError(503, 'Login ist noch nicht eingerichtet. Auf dem Server "npm run setup" ausfuehren.');
 
     // Beide Faktoren immer pruefen, damit die Antwort nicht verraet, welcher falsch war.
     const passwordOk = verifyPassword(body.password, auth.passwordHash);
-    const counter = verifyTotp(
-      store.decryptValue(auth.totpSecretEnc),
-      body.code,
-      Date.now(),
-      auth.lastTotpCounter,
-    );
+    const counter = verifyTotp(store.decryptValue(auth.totpSecretEnc), body.code, Date.now(), auth.lastTotpCounter);
     if (!passwordOk || counter === null) {
       limiter.fail(ip);
       throw new HttpError(401, 'Passwort oder Code falsch.');

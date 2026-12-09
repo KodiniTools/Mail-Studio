@@ -61,7 +61,9 @@ afterAll(async () => {
 describe('SMTP-Versand', () => {
   it('prueft Zugangsdaten', async () => {
     await expect(verifySmtp(account, { user: 'ich@example.com', pass: 'pw' }, true)).resolves.toBeUndefined();
-    await expect(verifySmtp(account, { user: 'ich@example.com', pass: 'falsch' }, true)).rejects.toMatchObject({ code: 'EAUTH' });
+    await expect(verifySmtp(account, { user: 'ich@example.com', pass: 'falsch' }, true)).rejects.toMatchObject({
+      code: 'EAUTH',
+    });
   });
 
   it('sendet Antwort mit Anhang; BCC nur im Umschlag, nicht im Kopf', async () => {
@@ -95,7 +97,14 @@ describe('SMTP-Versand', () => {
   });
 
   it('ohne TLS wird im Normalbetrieb nicht gesendet', async () => {
-    const built = await buildMail(account, { to: ['x@example.org'], cc: [], bcc: [], subject: 's', text: 't', attachments: [] });
+    const built = await buildMail(account, {
+      to: ['x@example.org'],
+      cc: [],
+      bcc: [],
+      subject: 's',
+      text: 't',
+      attachments: [],
+    });
     await expect(sendBuiltMail(account, { user: 'ich@example.com', pass: 'pw' }, built, false)).rejects.toThrow();
   });
 });
