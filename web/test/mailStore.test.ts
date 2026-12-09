@@ -8,7 +8,20 @@ function page(subject: string): MessagePage {
     total: 1,
     page: 1,
     pageSize: 40,
-    items: [{ uid: 1, subject, from: null, to: [], date: null, seen: true, flagged: false, answered: false, hasAttachments: false, size: 1 }],
+    items: [
+      {
+        uid: 1,
+        subject,
+        from: null,
+        to: [],
+        date: null,
+        seen: true,
+        flagged: false,
+        answered: false,
+        hasAttachments: false,
+        size: 1,
+      },
+    ],
   };
 }
 
@@ -51,7 +64,10 @@ describe('mail store', () => {
   });
 
   it('zeigt die Fehlermeldung des Servers und leert die Liste', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'Mailserver nicht gefunden. Hostnamen pruefen.' }, 502)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse({ error: 'Mailserver nicht gefunden. Hostnamen pruefen.' }, 502))),
+    );
     const mail = useMailStore();
     mail.accountId = 'a1';
     mail.items = page('alt').items;
@@ -62,7 +78,10 @@ describe('mail store', () => {
   });
 
   it('Seitenzahl bleibt im gueltigen Bereich', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...page('x'), total: 95 })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse({ ...page('x'), total: 95 }))),
+    );
     const mail = useMailStore();
     mail.accountId = 'a1';
     await mail.loadMessages();

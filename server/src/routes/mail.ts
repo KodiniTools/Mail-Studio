@@ -35,9 +35,7 @@ const sendSchema = z.object({
 function addresses(obj: AddressObject | AddressObject[] | undefined): AddressInfo[] {
   if (!obj) return [];
   const list = Array.isArray(obj) ? obj : [obj];
-  return list.flatMap((o) =>
-    o.value.flatMap((v) => (v.address ? [{ name: v.name ?? '', address: v.address }] : [])),
-  );
+  return list.flatMap((o) => o.value.flatMap((v) => (v.address ? [{ name: v.name ?? '', address: v.address }] : [])));
 }
 
 export function attachmentName(parsed: ParsedMail, index: number): string {
@@ -52,9 +50,7 @@ export function plainText(parsed: ParsedMail): string {
 function toDetail(msg: CachedMessage, folder: string, uid: number, allowRemoteImages: boolean) {
   const { parsed, flags } = msg;
   const sanitized =
-    typeof parsed.html === 'string' && parsed.html.trim()
-      ? sanitizeMailHtml(parsed.html, { allowRemoteImages })
-      : null;
+    typeof parsed.html === 'string' && parsed.html.trim() ? sanitizeMailHtml(parsed.html, { allowRemoteImages }) : null;
   const references = parsed.references
     ? Array.isArray(parsed.references)
       ? parsed.references
@@ -166,7 +162,8 @@ export function mailRoutes(ctx: AppContext): Router {
     const acc = account(req);
     let payload: unknown;
     try {
-      payload = JSON.parse(String((req.body as { payload?: unknown }).payload ?? ''));
+      const raw = (req.body as { payload?: unknown }).payload;
+      payload = JSON.parse(typeof raw === 'string' ? raw : '');
     } catch {
       throw new HttpError(400, 'Feld "payload" fehlt oder ist kein JSON.');
     }
@@ -240,9 +237,7 @@ export function mailRoutes(ctx: AppContext): Router {
       }
     }
     if (body.mode === 'reply' && body.original) {
-      await ctx.imap
-        .setFlag(acc, body.original.folder, body.original.uid, '\\Answered', true)
-        .catch(() => undefined);
+      await ctx.imap.setFlag(acc, body.original.folder, body.original.uid, '\\Answered', true).catch(() => undefined);
     }
     res.json({ ok: true, messageId: built.messageId, savedToSent, warning });
   });

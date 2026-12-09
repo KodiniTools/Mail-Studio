@@ -63,7 +63,8 @@ export class MicrosoftOAuth {
 
   /** Startet den Ablauf und liefert die Adresse der Microsoft-Anmeldeseite. */
   start(label: string): string {
-    if (!this.isConfigured()) throw new HttpError(400, 'Microsoft-Anmeldung ist nicht eingerichtet (MS_CLIENT_ID/MS_CLIENT_SECRET).');
+    if (!this.isConfigured())
+      throw new HttpError(400, 'Microsoft-Anmeldung ist nicht eingerichtet (MS_CLIENT_ID/MS_CLIENT_SECRET).');
     const now = Date.now();
     for (const [key, p] of this.pending) {
       if (now - p.createdAt > PENDING_TTL_MS) this.pending.delete(key);

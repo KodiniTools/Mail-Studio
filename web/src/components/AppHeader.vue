@@ -49,10 +49,20 @@ async function logout(): Promise<void> {
       <PenLine :size="17" :stroke-width="1.8" />
       <span class="hidden sm:inline">Neue E-Mail</span>
     </button>
-    <RouterLink :to="{ name: 'accounts' }" class="btn btn-ghost btn-icon" title="Konten verwalten" aria-label="Konten verwalten">
+    <RouterLink
+      :to="{ name: 'accounts' }"
+      class="btn btn-ghost btn-icon"
+      title="Konten verwalten"
+      aria-label="Konten verwalten"
+    >
       <Settings :size="19" :stroke-width="1.8" class="text-link" />
     </RouterLink>
-    <button class="btn btn-ghost btn-icon" :title="theme === 'dark' ? 'Helles Design' : 'Dunkles Design'" :aria-label="theme === 'dark' ? 'Helles Design' : 'Dunkles Design'" @click="toggleTheme">
+    <button
+      class="btn btn-ghost btn-icon"
+      :title="theme === 'dark' ? 'Helles Design' : 'Dunkles Design'"
+      :aria-label="theme === 'dark' ? 'Helles Design' : 'Dunkles Design'"
+      @click="toggleTheme"
+    >
       <Sun v-if="theme === 'dark'" :size="19" :stroke-width="1.8" class="text-link" />
       <Moon v-else :size="19" :stroke-width="1.8" class="text-link" />
     </button>

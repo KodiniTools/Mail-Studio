@@ -49,7 +49,15 @@ async function submit(): Promise<void> {
       </p>
 
       <label class="label" for="password">Passwort</label>
-      <input id="password" v-model="password" class="field mb-4" type="password" autocomplete="current-password" required autofocus />
+      <input
+        id="password"
+        v-model="password"
+        class="field mb-4"
+        type="password"
+        autocomplete="current-password"
+        required
+        autofocus
+      />
 
       <label class="label" for="code">Code aus der Authenticator-App</label>
       <input

@@ -83,13 +83,21 @@ async function copy(): Promise<void> {
     <div class="flex items-center gap-2 border-b border-border px-4 py-3">
       <Sparkles :size="18" :stroke-width="1.8" class="text-link" />
       <h2 class="flex-1 text-[17px]">Claude</h2>
-      <button class="btn btn-ghost btn-icon !h-8 !w-8" aria-label="Claude schließen" @click="emit('close')"><X :size="17" /></button>
+      <button class="btn btn-ghost btn-icon !h-8 !w-8" aria-label="Claude schließen" @click="emit('close')">
+        <X :size="17" />
+      </button>
     </div>
 
     <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <div>
         <label class="label" for="ai-instruction">Vorgabe (optional)</label>
-        <textarea id="ai-instruction" v-model="instruction" class="field" rows="3" placeholder="z. B. freundlich zusagen, Termin nächste Woche vorschlagen" />
+        <textarea
+          id="ai-instruction"
+          v-model="instruction"
+          class="field"
+          rows="3"
+          placeholder="z. B. freundlich zusagen, Termin nächste Woche vorschlagen"
+        />
       </div>
 
       <div class="grid grid-cols-2 gap-3">
@@ -116,14 +124,29 @@ async function copy(): Promise<void> {
 
       <label v-if="realAttachments.length" class="flex items-start gap-2 text-[14px] text-muted-foreground">
         <input v-model="includeAttachments" type="checkbox" class="mt-1 accent-[hsl(var(--primary))]" />
-        <span>Anhänge mitschicken ({{ realAttachments.length }}): PDF, Bilder und Textdateien werden an Claude übertragen.</span>
+        <span
+          >Anhänge mitschicken ({{ realAttachments.length }}): PDF, Bilder und Textdateien werden an Claude
+          übertragen.</span
+        >
       </label>
 
       <div class="grid grid-cols-2 gap-2">
-        <button class="btn btn-sm" :disabled="busy !== null" @click="run('summarize')"><Sparkles :size="15" :stroke-width="1.8" /> Zusammenfassen</button>
-        <button class="btn btn-sm btn-primary" :disabled="busy !== null" @click="run('reply')"><MessageSquareReply :size="15" :stroke-width="1.8" /> Antwort entwerfen</button>
-        <button class="btn btn-sm" :disabled="busy !== null" @click="run('translate')"><Languages :size="15" :stroke-width="1.8" /> Übersetzen</button>
-        <button class="btn btn-sm" :disabled="busy !== null || realAttachments.length === 0" @click="run('attachments')"><FileSearch :size="15" :stroke-width="1.8" /> Anhänge auswerten</button>
+        <button class="btn btn-sm" :disabled="busy !== null" @click="run('summarize')">
+          <Sparkles :size="15" :stroke-width="1.8" /> Zusammenfassen
+        </button>
+        <button class="btn btn-sm btn-primary" :disabled="busy !== null" @click="run('reply')">
+          <MessageSquareReply :size="15" :stroke-width="1.8" /> Antwort entwerfen
+        </button>
+        <button class="btn btn-sm" :disabled="busy !== null" @click="run('translate')">
+          <Languages :size="15" :stroke-width="1.8" /> Übersetzen
+        </button>
+        <button
+          class="btn btn-sm"
+          :disabled="busy !== null || realAttachments.length === 0"
+          @click="run('attachments')"
+        >
+          <FileSearch :size="15" :stroke-width="1.8" /> Anhänge auswerten
+        </button>
       </div>
 
       <div v-if="busy" class="notice flex items-center gap-2" aria-live="polite">
@@ -134,18 +157,30 @@ async function copy(): Promise<void> {
       <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
 
       <div v-if="result && !busy" class="space-y-3">
-        <div class="whitespace-pre-wrap break-words rounded-xl border border-border bg-background p-4 text-[14.5px]">{{ result.text }}</div>
-        <p v-if="result.usedAttachments.length" class="text-[12.5px] text-muted-foreground">Ausgewertet: {{ result.usedAttachments.join(', ') }}</p>
+        <div class="whitespace-pre-wrap break-words rounded-xl border border-border bg-background p-4 text-[14.5px]">
+          {{ result.text }}
+        </div>
+        <p v-if="result.usedAttachments.length" class="text-[12.5px] text-muted-foreground">
+          Ausgewertet: {{ result.usedAttachments.join(', ') }}
+        </p>
         <p v-if="result.skippedAttachments.length" class="text-[12.5px] text-muted-foreground">
           Nicht ausgewertet: {{ result.skippedAttachments.map((s) => `${s.filename} (${s.reason})`).join(', ') }}
         </p>
         <div class="flex flex-wrap gap-2">
-          <button v-if="resultAction === 'reply'" class="btn btn-sm btn-primary" @click="emit('useAsReply', result.text)">
+          <button
+            v-if="resultAction === 'reply'"
+            class="btn btn-sm btn-primary"
+            @click="emit('useAsReply', result.text)"
+          >
             <MessageSquareReply :size="15" :stroke-width="1.8" /> In Antwort übernehmen
           </button>
-          <button class="btn btn-sm" @click="copy"><Copy :size="15" :stroke-width="1.8" /> {{ copied ? 'Kopiert' : 'Kopieren' }}</button>
+          <button class="btn btn-sm" @click="copy">
+            <Copy :size="15" :stroke-width="1.8" /> {{ copied ? 'Kopiert' : 'Kopieren' }}
+          </button>
         </div>
-        <p class="text-[12.5px] text-muted-foreground">Claude sendet nichts selbst. Jeder Entwurf wird erst nach Ihrer Prüfung von Ihnen verschickt.</p>
+        <p class="text-[12.5px] text-muted-foreground">
+          Claude sendet nichts selbst. Jeder Entwurf wird erst nach Ihrer Prüfung von Ihnen verschickt.
+        </p>
       </div>
     </div>
   </aside>

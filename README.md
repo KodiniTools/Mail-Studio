@@ -108,10 +108,12 @@ pm2 restart mail-studio --update-env
 - **Claude:** Mailinhalte gelten im Prompt als Daten, nicht als Anweisungen. Claude hat keine Werkzeuge und kann nichts senden. Anhänge gehen nur an die API, wenn „Anhänge mitschicken“ oder „Anhänge auswerten“ gewählt ist.
 - **Datenschutz:** Was an Claude geschickt wird (Mailtext, gewählte Anhänge), verlässt den VPS Richtung Anthropic-API. Alles andere bleibt zwischen Browser, VPS und Mailanbieter.
 
-## Tests
+## Tests und Codequalität
 
 ```bash
-npm test                              # Backend (32) und Frontend (14), ohne Netz
+npm run lint                          # ESLint (typgeprüft) für Server und Web
+npm run format:check                  # Prettier; npm run format formatiert
+npm test                              # Backend und Frontend, ohne Netz
 cd server && npx tsx test/integration.ts   # Durchlauf gegen echtes IMAP/SMTP (lokal)
 ```
 

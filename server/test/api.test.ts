@@ -43,7 +43,10 @@ describe('API: Anmeldung und Schutz', () => {
   });
 
   it('falsches Passwort oder falscher Code: gleiche Antwort', async () => {
-    const a = await app.request('/api/auth/login', { method: 'POST', json: { password: 'falsch', code: app.nextCode() } });
+    const a = await app.request('/api/auth/login', {
+      method: 'POST',
+      json: { password: 'falsch', code: app.nextCode() },
+    });
     const b = await app.request('/api/auth/login', { method: 'POST', json: { password: PASSWORD, code: '000000' } });
     expect(a.status).toBe(401);
     expect(b.status).toBe(401);
@@ -88,9 +91,17 @@ describe('API: Anmeldung und Schutz', () => {
 
   it('validiert Eingaben und kennt unbekannte Konten', async () => {
     const cookie = await app.login();
-    const bad = await app.request('/api/accounts', { method: 'POST', cookie, json: { provider: 'imap', label: 'x', email: 'keine-mail', password: 'p' } });
+    const bad = await app.request('/api/accounts', {
+      method: 'POST',
+      cookie,
+      json: { provider: 'imap', label: 'x', email: 'keine-mail', password: 'p' },
+    });
     expect(bad.status).toBe(400);
-    const noServers = await app.request('/api/accounts', { method: 'POST', cookie, json: { provider: 'imap', label: 'x', email: 'a@b.ch', password: 'p' } });
+    const noServers = await app.request('/api/accounts', {
+      method: 'POST',
+      cookie,
+      json: { provider: 'imap', label: 'x', email: 'a@b.ch', password: 'p' },
+    });
     expect(noServers.status).toBe(400);
     expect((await app.request('/api/accounts/gibt-es-nicht/folders', { cookie })).status).toBe(404);
     expect((await app.request('/api/unbekannt', { cookie })).status).toBe(404);
@@ -119,6 +130,23 @@ describe('API: Anmeldung und Schutz', () => {
     const body = JSON.stringify(await (await app.request('/api/accounts', { cookie })).json());
     expect(body).toContain('a@b.ch');
     expect(body).not.toMatch(/secretEnc|SuperGeheim123/);
-    expect(app.ctx.store.readSecret(app.ctx.store.getAccount('acc-1')!)).toEqual({ type: 'password', pass: 'SuperGeheim123' });
+    expect(app.ctx.store.readSecret(app.ctx.store.getAccount('acc-1')!)).toEqual({
+      type: 'password',
+      pass: 'SuperGeheim123',
+    });
+  });
+  it('Senden: fehlendes oder mehrfaches payload-Feld ergibt 400', async () => {
+    // Nutzt das Konto aus dem vorherigen Test; der Fehler tritt vor jedem Mailserver-Kontakt auf.
+    const cookie = await app.login();
+    const missing = new FormData();
+    missing.set('nichts', 'x');
+    const a = await app.request('/api/accounts/acc-1/send', { method: 'POST', cookie, body: missing });
+    expect(a.status).toBe(400);
+    const twice = new FormData();
+    twice.append('payload', JSON.stringify({ to: ['x@y.ch'], text: 'hi' }));
+    twice.append('payload', JSON.stringify({ to: ['x@y.ch'], text: 'hi' }));
+    const b = await app.request('/api/accounts/acc-1/send', { method: 'POST', cookie, body: twice });
+    expect(b.status).toBe(400);
+    expect(await b.json()).toEqual({ error: 'Feld "payload" fehlt oder ist kein JSON.' });
   });
 });

@@ -164,9 +164,7 @@ export class ImapService {
     const pending = this.clients.get(accountId);
     this.clients.delete(accountId);
     this.specialFolders.delete(accountId);
-    void pending
-      ?.then((client) => client.logout().catch(() => client.close()))
-      .catch(() => undefined);
+    void pending?.then((client) => client.logout().catch(() => client.close())).catch(() => undefined);
   }
 
   forgetCache(accountId: string): void {
@@ -175,8 +173,9 @@ export class ImapService {
     }
   }
 
-  async closeAll(): Promise<void> {
+  closeAll(): Promise<void> {
     for (const id of [...this.clients.keys()]) this.drop(id);
+    return Promise.resolve();
   }
 
   /** Fuehrt fn mit einer Verbindung aus; bei abgerissener Verbindung genau ein neuer Versuch. */
@@ -259,7 +258,7 @@ export class ImapService {
     const fields = { uid: true, envelope: true, flags: true, bodyStructure: true, internalDate: true, size: true };
     return this.withMailbox(account, folder, async (client) => {
       const items: MessageSummary[] = [];
-      let total = 0;
+      let total: number;
       if (query) {
         const found = await client.search(
           { deleted: false, or: [{ subject: query }, { from: query }, { to: query }] },

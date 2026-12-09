@@ -156,15 +156,28 @@ async function send(): Promise<void> {
 }
 
 const confirmNoSubject = ref(false);
-const title = computed(() => (form.mode === 'reply' ? 'Antwort' : form.mode === 'forward' ? 'Weiterleitung' : 'Neue E-Mail'));
+const title = computed(() =>
+  form.mode === 'reply' ? 'Antwort' : form.mode === 'forward' ? 'Weiterleitung' : 'Neue E-Mail',
+);
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 p-0 sm:p-6" role="dialog" aria-modal="true" :aria-label="title">
-    <form class="card flex min-h-0 w-full max-w-[900px] flex-col overflow-hidden !rounded-none sm:!rounded-2xl" style="box-shadow: var(--menu-shadow)" @submit.prevent="send">
+  <div
+    class="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 p-0 sm:p-6"
+    role="dialog"
+    aria-modal="true"
+    :aria-label="title"
+  >
+    <form
+      class="card flex min-h-0 w-full max-w-[900px] flex-col overflow-hidden !rounded-none sm:!rounded-2xl"
+      style="box-shadow: var(--menu-shadow)"
+      @submit.prevent="send"
+    >
       <div class="flex items-center gap-3 border-b border-border px-5 py-3">
         <h2 class="flex-1 text-[19px]">{{ title }}</h2>
-        <button type="button" class="btn btn-ghost btn-icon" aria-label="Schließen" @click="requestClose"><X :size="19" /></button>
+        <button type="button" class="btn btn-ghost btn-icon" aria-label="Schließen" @click="requestClose">
+          <X :size="19" />
+        </button>
       </div>
 
       <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
@@ -176,7 +189,14 @@ const title = computed(() => (form.mode === 'reply' ? 'Antwort' : form.mode === 
 
           <label class="text-[13.5px] text-muted-foreground" for="c-to">An</label>
           <div class="flex gap-2">
-            <input id="c-to" v-model="form.to" class="field" type="text" autocomplete="off" placeholder="name@beispiel.ch, weitere@beispiel.ch" />
+            <input
+              id="c-to"
+              v-model="form.to"
+              class="field"
+              type="text"
+              autocomplete="off"
+              placeholder="name@beispiel.ch, weitere@beispiel.ch"
+            />
             <button v-if="!showCc" type="button" class="btn btn-sm self-center" @click="showCc = true">Kopie</button>
           </div>
 
@@ -191,18 +211,42 @@ const title = computed(() => (form.mode === 'reply' ? 'Antwort' : form.mode === 
           <input id="c-subject" v-model="form.subject" class="field" type="text" maxlength="300" />
         </div>
 
-        <textarea v-model="form.text" class="field min-h-[220px]" rows="10" aria-label="Nachricht" placeholder="Ihre Nachricht" />
+        <textarea
+          v-model="form.text"
+          class="field min-h-[220px]"
+          rows="10"
+          aria-label="Nachricht"
+          placeholder="Ihre Nachricht"
+        />
 
         <div v-if="auth.features.ai" class="rounded-xl border border-border bg-secondary p-3">
           <div class="mb-2 flex items-center gap-2 text-[13.5px] text-muted-foreground">
-            <Sparkles :size="15" :stroke-width="1.8" class="text-link" /> Claude bearbeitet nur Ihren Text oben, nicht das Zitat.
+            <Sparkles :size="15" :stroke-width="1.8" class="text-link" /> Claude bearbeitet nur Ihren Text oben, nicht
+            das Zitat.
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <input v-model="aiInstruction" class="field !h-9 min-w-[200px] flex-1" type="text" placeholder="Vorgabe, z. B. kürzer und förmlicher" aria-label="Vorgabe für Claude" />
-            <button v-if="form.original && form.mode === 'reply'" type="button" class="btn btn-sm" :disabled="aiBusy !== null" @click="runAi('reply')">
+            <input
+              v-model="aiInstruction"
+              class="field !h-9 min-w-[200px] flex-1"
+              type="text"
+              placeholder="Vorgabe, z. B. kürzer und förmlicher"
+              aria-label="Vorgabe für Claude"
+            />
+            <button
+              v-if="form.original && form.mode === 'reply'"
+              type="button"
+              class="btn btn-sm"
+              :disabled="aiBusy !== null"
+              @click="runAi('reply')"
+            >
               <MessageSquareReply :size="15" :stroke-width="1.8" /> Antwort entwerfen
             </button>
-            <button type="button" class="btn btn-sm" :disabled="aiBusy !== null || !form.text.trim()" @click="runAi('rewrite')">
+            <button
+              type="button"
+              class="btn btn-sm"
+              :disabled="aiBusy !== null || !form.text.trim()"
+              @click="runAi('rewrite')"
+            >
               <Sparkles :size="15" :stroke-width="1.8" /> Überarbeiten
             </button>
             <select v-model="aiLanguage" class="field !h-9 !w-auto" aria-label="Zielsprache">
@@ -212,7 +256,12 @@ const title = computed(() => (form.mode === 'reply' ? 'Antwort' : form.mode === 
               <option>Französisch</option>
               <option>Italienisch</option>
             </select>
-            <button type="button" class="btn btn-sm" :disabled="aiBusy !== null || !form.text.trim()" @click="runAi('translate')">
+            <button
+              type="button"
+              class="btn btn-sm"
+              :disabled="aiBusy !== null || !form.text.trim()"
+              @click="runAi('translate')"
+            >
               <Languages :size="15" :stroke-width="1.8" /> Übersetzen
             </button>
           </div>
@@ -220,15 +269,27 @@ const title = computed(() => (form.mode === 'reply' ? 'Antwort' : form.mode === 
             <LoaderCircle :size="15" class="spin" /> Claude arbeitet
             <button type="button" class="btn btn-sm" @click="cancelAi"><Square :size="12" /> Abbrechen</button>
           </div>
-          <button v-else-if="previousText !== null" type="button" class="btn btn-sm mt-2" @click="undoAi">Änderung von Claude zurücknehmen</button>
+          <button v-else-if="previousText !== null" type="button" class="btn btn-sm mt-2" @click="undoAi">
+            Änderung von Claude zurücknehmen
+          </button>
         </div>
 
         <details v-if="form.quoted" class="rounded-xl border border-border">
-          <summary class="cursor-pointer px-4 py-2 text-[13.5px] text-muted-foreground">Zitierter Text (wird unten angehängt)</summary>
-          <textarea v-model="form.quoted" class="field !rounded-t-none !border-0 !border-t" rows="8" aria-label="Zitierter Text" />
+          <summary class="cursor-pointer px-4 py-2 text-[13.5px] text-muted-foreground">
+            Zitierter Text (wird unten angehängt)
+          </summary>
+          <textarea
+            v-model="form.quoted"
+            class="field !rounded-t-none !border-0 !border-t"
+            rows="8"
+            aria-label="Zitierter Text"
+          />
         </details>
 
-        <label v-if="form.mode === 'forward' && form.originalAttachments.length" class="flex items-start gap-2 text-[14px]">
+        <label
+          v-if="form.mode === 'forward' && form.originalAttachments.length"
+          class="flex items-start gap-2 text-[14px]"
+        >
           <input v-model="form.forwardAttachments" type="checkbox" class="mt-1 accent-[hsl(var(--primary))]" />
           <span>Anhänge der Ursprungsmail mitsenden: {{ form.originalAttachments.join(', ') }}</span>
         </label>
@@ -253,7 +314,9 @@ const title = computed(() => (form.mode === 'reply' ? 'Antwort' : form.mode === 
           <Paperclip :size="16" :stroke-width="1.8" class="text-link" /> Datei anhängen
           <input type="file" multiple class="sr-only" @change="addFiles" />
         </label>
-        <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{{ sender ? `Versand über ${sender.email}` : '' }}</span>
+        <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{{
+          sender ? `Versand über ${sender.email}` : ''
+        }}</span>
         <button type="submit" class="btn btn-primary" :disabled="sending || aiBusy !== null">
           <LoaderCircle v-if="sending" :size="17" class="spin" />
           <Send v-else :size="17" :stroke-width="1.8" />

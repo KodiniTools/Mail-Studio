@@ -11,9 +11,7 @@ export interface ServerEndpoint {
   secure: boolean;
 }
 
-export type AccountSecret =
-  | { type: 'password'; pass: string }
-  | { type: 'oauth'; refreshToken: string };
+export type AccountSecret = { type: 'password'; pass: string } | { type: 'oauth'; refreshToken: string };
 
 export interface StoredAccount {
   id: string;

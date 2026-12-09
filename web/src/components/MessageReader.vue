@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { ArrowLeft, Forward, ImageOff, LoaderCircle, MailOpen, Paperclip, Reply, ReplyAll, Sparkles, Trash2 } from 'lucide-vue-next';
+import {
+  ArrowLeft,
+  Forward,
+  ImageOff,
+  LoaderCircle,
+  MailOpen,
+  Paperclip,
+  Reply,
+  ReplyAll,
+  Sparkles,
+  Trash2,
+} from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useMailStore } from '@/stores/mail';
@@ -55,7 +66,10 @@ async function trash(): Promise<void> {
 <template>
   <section class="flex h-full min-h-0">
     <div class="flex min-w-0 flex-1 flex-col">
-      <div v-if="!msg && mail.messageLoading" class="flex flex-1 items-center justify-center gap-2 text-muted-foreground">
+      <div
+        v-if="!msg && mail.messageLoading"
+        class="flex flex-1 items-center justify-center gap-2 text-muted-foreground"
+      >
         <LoaderCircle :size="18" class="spin" /> Nachricht wird geladen
       </div>
       <div v-else-if="!msg" class="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground">
@@ -65,7 +79,9 @@ async function trash(): Promise<void> {
       <template v-else>
         <div class="border-b border-border p-4">
           <div class="flex items-start gap-2">
-            <button class="btn btn-ghost btn-icon md:hidden" aria-label="Zurück zur Liste" @click="mail.closeMessage()"><ArrowLeft :size="19" /></button>
+            <button class="btn btn-ghost btn-icon md:hidden" aria-label="Zurück zur Liste" @click="mail.closeMessage()">
+              <ArrowLeft :size="19" />
+            </button>
             <h1 class="min-w-0 flex-1 break-words text-[22px] leading-tight">{{ msg.subject }}</h1>
             <LoaderCircle v-if="mail.messageLoading" :size="17" class="spin mt-1.5 text-muted-foreground" />
           </div>
@@ -83,14 +99,26 @@ async function trash(): Promise<void> {
           </dl>
 
           <div class="mt-3 flex flex-wrap gap-2">
-            <button class="btn btn-sm btn-primary" @click="reply(false)"><Reply :size="15" :stroke-width="1.8" /> Antworten</button>
-            <button class="btn btn-sm" @click="reply(true)"><ReplyAll :size="15" :stroke-width="1.8" /> Allen antworten</button>
+            <button class="btn btn-sm btn-primary" @click="reply(false)">
+              <Reply :size="15" :stroke-width="1.8" /> Antworten
+            </button>
+            <button class="btn btn-sm" @click="reply(true)">
+              <ReplyAll :size="15" :stroke-width="1.8" /> Allen antworten
+            </button>
             <button class="btn btn-sm" @click="forward"><Forward :size="15" :stroke-width="1.8" /> Weiterleiten</button>
-            <button class="btn btn-sm" :disabled="!auth.features.ai" :title="auth.features.ai ? '' : 'ANTHROPIC_API_KEY ist auf dem Server nicht gesetzt'" :aria-pressed="aiOpen" @click="aiOpen = !aiOpen">
+            <button
+              class="btn btn-sm"
+              :disabled="!auth.features.ai"
+              :title="auth.features.ai ? '' : 'ANTHROPIC_API_KEY ist auf dem Server nicht gesetzt'"
+              :aria-pressed="aiOpen"
+              @click="aiOpen = !aiOpen"
+            >
               <Sparkles :size="15" :stroke-width="1.8" class="text-link" /> Claude
             </button>
             <span class="flex-1" />
-            <button class="btn btn-sm btn-ghost" @click="mail.markUnread()"><MailOpen :size="15" :stroke-width="1.8" /> Ungelesen</button>
+            <button class="btn btn-sm btn-ghost" @click="mail.markUnread()">
+              <MailOpen :size="15" :stroke-width="1.8" /> Ungelesen
+            </button>
             <button class="btn btn-sm btn-ghost btn-danger" @click="trash" @blur="confirmTrash = false">
               <Trash2 :size="15" :stroke-width="1.8" /> {{ confirmTrash ? 'Wirklich löschen?' : 'Papierkorb' }}
             </button>
@@ -106,22 +134,38 @@ async function trash(): Promise<void> {
             </li>
           </ul>
 
-          <div v-if="msg.blockedImages > 0 && !mail.showImages" class="notice mt-3 flex flex-wrap items-center gap-2 text-[13.5px]">
+          <div
+            v-if="msg.blockedImages > 0 && !mail.showImages"
+            class="notice mt-3 flex flex-wrap items-center gap-2 text-[13.5px]"
+          >
             <ImageOff :size="16" :stroke-width="1.8" class="text-link" />
-            <span class="flex-1">{{ msg.blockedImages }} externe{{ msg.blockedImages === 1 ? 's Bild' : ' Bilder' }} nicht geladen (Schutz vor Lesebestätigungen).</span>
+            <span class="flex-1"
+              >{{ msg.blockedImages }} externe{{ msg.blockedImages === 1 ? 's Bild' : ' Bilder' }} nicht geladen (Schutz
+              vor Lesebestätigungen).</span
+            >
             <button class="btn btn-sm" @click="mail.openMessage(msg.uid, true)">Bilder laden</button>
           </div>
         </div>
 
         <div class="min-h-0 flex-1">
           <MailFrame v-if="msg.html" :html="msg.html" :allow-remote-images="mail.showImages" />
-          <pre v-else class="m-0 h-full overflow-auto whitespace-pre-wrap break-words p-5 font-sans text-[15px]">{{ msg.text || '(kein Inhalt)' }}</pre>
+          <pre v-else class="m-0 h-full overflow-auto whitespace-pre-wrap break-words p-5 font-sans text-[15px]">{{
+            msg.text || '(kein Inhalt)'
+          }}</pre>
         </div>
       </template>
     </div>
 
-    <div v-if="aiOpen && msg && mail.accountId" class="fixed inset-0 z-40 w-full md:static md:z-auto md:w-[380px] md:shrink-0">
-      <AiPanel :account-id="mail.accountId" :message="msg" @close="aiOpen = false" @use-as-reply="(text) => reply(false, text)" />
+    <div
+      v-if="aiOpen && msg && mail.accountId"
+      class="fixed inset-0 z-40 w-full md:static md:z-auto md:w-[380px] md:shrink-0"
+    >
+      <AiPanel
+        :account-id="mail.accountId"
+        :message="msg"
+        @close="aiOpen = false"
+        @use-as-reply="(text) => reply(false, text)"
+      />
     </div>
 
     <AttachmentViewer

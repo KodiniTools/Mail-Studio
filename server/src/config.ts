@@ -1,9 +1,7 @@
 import path from 'node:path';
 import { z } from 'zod';
 
-const hex32 = z
-  .string()
-  .regex(/^[0-9a-fA-F]{64}$/, 'muss 64 Hex-Zeichen (32 Byte) sein');
+const hex32 = z.string().regex(/^[0-9a-fA-F]{64}$/, 'muss 64 Hex-Zeichen (32 Byte) sein');
 
 const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3090),

@@ -25,11 +25,7 @@ export function verifySessionToken(
   if (!body || !sig || !safeEqual(sig, hmacSign(body, secretHex))) return false;
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SessionPayload;
-    return (
-      typeof payload.exp === 'number' &&
-      payload.exp > nowMs &&
-      payload.epoch === currentEpoch
-    );
+    return typeof payload.exp === 'number' && payload.exp > nowMs && payload.epoch === currentEpoch;
   } catch {
     return false;
   }
