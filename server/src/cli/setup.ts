@@ -43,6 +43,20 @@ async function ensureEnv(): Promise<void> {
     process.env.SETUP_BASE_URL ??
     ((await ask('Oeffentliche Adresse der App [https://mail.kodinitools.com]: ')).trim() ||
       'https://mail.kodinitools.com');
+  // Eine versehentlich eingefuegte Befehlszeile darf nicht als Adresse in der .env landen.
+  if (!URL.canParse(baseUrl) || !/^https?:$/.test(new URL(baseUrl).protocol)) {
+    throw new Error(`"${baseUrl}" ist keine gueltige Adresse (erwartet: https://...). Setup erneut starten.`);
+  }
+  // Gleich hier abfragen: so muss die .env spaeter nicht von Hand angefasst werden.
+  const apiKey =
+    process.env.SETUP_BASE_URL !== undefined
+      ? ''
+      : (await ask('Claude-API-Schluessel (Eingabe unsichtbar, leer = spaeter eintragen): ', true)).trim();
+  if (apiKey && !/^sk-ant-[A-Za-z0-9_-]+$/.test(apiKey)) {
+    throw new Error(
+      'Das sieht nicht nach einem Claude-API-Schluessel aus (erwartet: sk-ant-...). Setup erneut starten.',
+    );
+  }
   const content = [
     '# Mail-Studio: Konfiguration. Diese Datei niemals ins Git-Repo legen.',
     'PORT=3090',
@@ -59,7 +73,7 @@ async function ensureEnv(): Promise<void> {
     'WEB_DIST=../web/dist',
     '',
     '# Claude (https://console.anthropic.com)',
-    'ANTHROPIC_API_KEY=',
+    `ANTHROPIC_API_KEY=${apiKey}`,
     'ANTHROPIC_MODEL=claude-sonnet-5-5',
     '',
     '# Microsoft 365 / Outlook.com (App-Registrierung in Entra ID), siehe README',
@@ -69,7 +83,7 @@ async function ensureEnv(): Promise<void> {
     '',
   ].join('\n');
   fs.writeFileSync(ENV_FILE, content, { mode: 0o600 });
-  console.log(`.env angelegt (${baseUrl}). ANTHROPIC_API_KEY bitte dort eintragen.\n`);
+  console.log(`.env angelegt (${baseUrl}).${apiKey ? '' : ' Der Claude-Schluessel fehlt noch, siehe README.'}\n`);
 }
 
 async function main(): Promise<void> {
@@ -123,7 +137,9 @@ async function main(): Promise<void> {
     // Hoeherer Stand als zuvor: alle bestehenden Sitzungen werden ungueltig.
     sessionEpoch: (existing?.sessionEpoch ?? 0) + 1,
   });
-  console.log('Fertig. Login ist eingerichtet. Server neu starten: pm2 restart mail-studio');
+  console.log('Fertig. Login ist eingerichtet.');
+  console.log('Erster Start:      pm2 start ../deploy/ecosystem.config.cjs && pm2 save');
+  console.log('Laeuft die App schon: pm2 restart mail-studio --update-env');
 }
 
 main().catch((err: unknown) => {

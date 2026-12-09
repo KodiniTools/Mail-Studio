@@ -54,6 +54,7 @@ export function oauthRoutes(ctx: AppContext): Router {
         smtp: PRESETS.microsoft.smtp,
         secretEnc: store.encryptSecret({ type: 'oauth', refreshToken: result.refreshToken }),
         createdAt: existing?.createdAt ?? new Date().toISOString(),
+        enabled: true,
       };
       store.saveAccount(account);
       msOauth.forget(account.id);

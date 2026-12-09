@@ -256,4 +256,55 @@ describe('API: Anmeldung und Schutz', () => {
       finish.mockRestore();
     }
   });
+  it('Pausieren behaelt das Konto und die Zugangsdaten, sperrt aber den Zugriff aufs Postfach', async () => {
+    app.ctx.store.saveAccount({
+      id: 'acc-pause',
+      label: 'Pause',
+      email: 'pause@b.ch',
+      fromName: '',
+      signature: '',
+      provider: 'imap',
+      user: 'pause@b.ch',
+      imap: { host: 'imap.b.ch', port: 993, secure: true },
+      smtp: { host: 'smtp.b.ch', port: 465, secure: true },
+      secretEnc: app.ctx.store.encryptSecret({ type: 'password', pass: 'BleibtErhalten1' }),
+      createdAt: new Date().toISOString(),
+    });
+    const cookie = await app.login();
+    const find = async () => {
+      const body = (await (await app.request('/api/accounts', { cookie })).json()) as {
+        accounts: { id: string; enabled: boolean }[];
+      };
+      return body.accounts.find((a) => a.id === 'acc-pause');
+    };
+    // Aeltere Eintraege ohne das Feld gelten als aktiv.
+    expect((await find())?.enabled).toBe(true);
+
+    const paused = await app.request('/api/accounts/acc-pause', { method: 'PATCH', cookie, json: { enabled: false } });
+    expect(paused.status).toBe(200);
+    expect((await find())?.enabled).toBe(false);
+    expect(app.ctx.store.readSecret(app.ctx.store.getAccount('acc-pause')!)).toEqual({
+      type: 'password',
+      pass: 'BleibtErhalten1',
+    });
+
+    const folders = await app.request('/api/accounts/acc-pause/folders', { cookie });
+    expect(folders.status).toBe(409);
+    expect(((await folders.json()) as { error: string }).error).toMatch(/pausiert/);
+    const ai = await app.request('/api/ai/process', {
+      method: 'POST',
+      cookie,
+      json: { action: 'rewrite', accountId: 'acc-pause', draft: 'x' },
+    });
+    expect(ai.status).toBe(409);
+
+    // Andere Aenderungen lassen den Zustand unberuehrt.
+    await app.request('/api/accounts/acc-pause', { method: 'PATCH', cookie, json: { label: 'Neu' } });
+    expect((await find())?.enabled).toBe(false);
+
+    const resumed = await app.request('/api/accounts/acc-pause', { method: 'PATCH', cookie, json: { enabled: true } });
+    expect(resumed.status).toBe(200);
+    expect((await find())?.enabled).toBe(true);
+    app.ctx.store.deleteAccount('acc-pause');
+  });
 });

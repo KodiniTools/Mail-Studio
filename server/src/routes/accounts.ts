@@ -58,6 +58,7 @@ const patchSchema = z.object({
   signature: z.string().max(2000).optional(),
   design: designSchema.nullable().optional(),
   password: z.string().min(1).max(500).optional(),
+  enabled: z.boolean().optional(),
 });
 
 export function publicAccount(a: StoredAccount) {
@@ -73,6 +74,7 @@ export function publicAccount(a: StoredAccount) {
     imap: a.imap,
     smtp: a.smtp,
     createdAt: a.createdAt,
+    enabled: a.enabled !== false,
   };
 }
 
@@ -121,6 +123,7 @@ export function accountRoutes(ctx: AppContext): Router {
         pass: body.provider === 'gmail' ? body.password.replace(/\s/g, '') : body.password,
       }),
       createdAt: new Date().toISOString(),
+      enabled: true,
     };
     await check(account);
     store.saveAccount(account);
@@ -136,7 +139,13 @@ export function accountRoutes(ctx: AppContext): Router {
       label: body.label ?? account.label,
       fromName: body.fromName ?? account.fromName,
       signature: body.signature ?? account.signature,
+      enabled: body.enabled ?? account.enabled !== false,
     };
+    if (body.enabled === false) {
+      // Pausieren: offene Verbindung und zwischengespeicherte Mails sofort verwerfen.
+      ctx.imap.drop(account.id);
+      ctx.imap.forgetCache(account.id);
+    }
     if (body.design === null) delete next.design;
     else if (body.design) next.design = body.design;
     if (body.password !== undefined) {

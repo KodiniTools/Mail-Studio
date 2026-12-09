@@ -29,6 +29,8 @@ export interface StoredAccount {
   /** AccountSecret als JSON, AES-256-GCM-verschluesselt. */
   secretEnc: string;
   createdAt: string;
+  /** false = pausiert: Zugangsdaten bleiben gespeichert, das Konto wird nicht abgefragt. Fehlt = aktiv. */
+  enabled?: boolean;
 }
 
 export interface AuthData {

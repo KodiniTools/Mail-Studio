@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, CircleCheck, LoaderCircle, Plus, Trash2 } from 'lucide-vue-next';
+import { ArrowLeft, CircleCheck, LoaderCircle, Pause, Play, Plus, Trash2 } from 'lucide-vue-next';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError } from '@/api';
@@ -143,6 +143,27 @@ async function saveEdit(a: Account): Promise<void> {
   }
 }
 
+/** Pausieren behaelt die Zugangsdaten; das Konto verschwindet nur aus dem Postfach. */
+async function toggleEnabled(a: Account): Promise<void> {
+  rowBusy.value = a.id;
+  rowMessage.value = null;
+  try {
+    await api.updateAccount(a.id, { enabled: !a.enabled });
+    await mail.loadAccounts();
+    rowMessage.value = {
+      id: a.id,
+      ok: true,
+      text: a.enabled
+        ? 'Pausiert. Die Zugangsdaten bleiben gespeichert, das Konto erscheint nicht mehr im Postfach.'
+        : 'Wieder aktiv. Das Konto erscheint im Postfach.',
+    };
+  } catch (err) {
+    rowMessage.value = { id: a.id, ok: false, text: messageOf(err) };
+  } finally {
+    rowBusy.value = null;
+  }
+}
+
 async function test(a: Account): Promise<void> {
   rowBusy.value = a.id;
   rowMessage.value = null;
@@ -194,13 +215,21 @@ async function remove(a: Account): Promise<void> {
         <p v-if="mail.accounts.length === 0" class="p-5 text-muted-foreground">Noch kein Postfach verbunden.</p>
         <div v-for="a in mail.accounts" :key="a.id" class="p-5">
           <div class="flex flex-wrap items-center gap-3">
-            <div class="min-w-0 flex-1">
+            <div class="min-w-[220px] flex-1" :class="a.enabled ? '' : 'opacity-60'">
               <p class="truncate text-[17px]">{{ a.label }}</p>
               <p class="truncate text-[13.5px] text-muted-foreground">{{ a.email }}</p>
             </div>
+            <span v-if="!a.enabled" class="chip uppercase tracking-[0.2px]">Pausiert</span>
             <span class="chip uppercase tracking-[0.2px]">{{ PROVIDER_NAMES[a.provider] }}</span>
             <LoaderCircle v-if="rowBusy === a.id" :size="17" class="spin text-muted-foreground" />
-            <button class="btn btn-sm" :disabled="rowBusy !== null" @click="test(a)">Verbindung testen</button>
+            <button class="btn btn-sm" :disabled="rowBusy !== null" @click="toggleEnabled(a)">
+              <Pause v-if="a.enabled" :size="14" :stroke-width="1.8" class="text-link" />
+              <Play v-else :size="14" :stroke-width="1.8" class="text-link" />
+              {{ a.enabled ? 'Pausieren' : 'Aktivieren' }}
+            </button>
+            <button class="btn btn-sm" :disabled="rowBusy !== null || !a.enabled" @click="test(a)">
+              Verbindung testen
+            </button>
             <button
               class="btn btn-sm"
               :disabled="rowBusy !== null"
@@ -214,7 +243,8 @@ async function remove(a: Account): Promise<void> {
               @click="remove(a)"
               @blur="confirmDelete = null"
             >
-              <Trash2 :size="14" :stroke-width="1.8" /> {{ confirmDelete === a.id ? 'Wirklich trennen?' : 'Trennen' }}
+              <Trash2 :size="14" :stroke-width="1.8" />
+              {{ confirmDelete === a.id ? 'Zugangsdaten endgültig löschen?' : 'Entfernen' }}
             </button>
           </div>
           <p

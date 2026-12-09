@@ -31,6 +31,8 @@ export interface Account {
   imap: ServerEndpoint;
   smtp: ServerEndpoint;
   createdAt: string;
+  /** false = pausiert: bleibt gespeichert, erscheint aber nicht im Postfach. */
+  enabled: boolean;
 }
 
 export interface Folder {

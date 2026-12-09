@@ -44,7 +44,7 @@ const aiBusy = ref<AiAction | null>(null);
 const previousText = ref<string | null>(null);
 let aiController: AbortController | null = null;
 
-const accounts = computed(() => mail.accounts);
+const accounts = computed(() => mail.activeAccounts);
 const sender = computed(() => accounts.value.find((a) => a.id === form.accountId) ?? null);
 const totalSize = computed(() => files.value.reduce((sum, f) => sum + f.size, 0));
 const dirty = computed(() => JSON.stringify(form) !== initial || files.value.length > 0);

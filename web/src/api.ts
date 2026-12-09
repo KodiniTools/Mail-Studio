@@ -118,7 +118,7 @@ export const api = {
     request<{ account: Account }>('accounts', { method: 'POST', json: input, timeoutMs: 60_000 }),
   updateAccount: (
     id: string,
-    patch: Partial<Pick<Account, 'label' | 'fromName' | 'signature' | 'design'>> & { password?: string },
+    patch: Partial<Pick<Account, 'label' | 'fromName' | 'signature' | 'design' | 'enabled'>> & { password?: string },
   ) => request<{ account: Account }>(`accounts/${enc(id)}`, { method: 'PATCH', json: patch, timeoutMs: 60_000 }),
   /** HTML der gestalteten Fassung; design = noch nicht gespeicherter Stand. */
   preview: (id: string, input: { body: string; quoted?: string; design?: MailDesign }, signal?: AbortSignal) =>

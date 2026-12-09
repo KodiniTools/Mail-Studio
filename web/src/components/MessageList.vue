@@ -38,7 +38,7 @@ function isSentFolder(): boolean {
           :value="mail.accountId ?? ''"
           @change="mail.selectAccount(($event.target as HTMLSelectElement).value)"
         >
-          <option v-for="a in mail.accounts" :key="a.id" :value="a.id">{{ a.label }}</option>
+          <option v-for="a in mail.activeAccounts" :key="a.id" :value="a.id">{{ a.label }}</option>
         </select>
         <select
           class="field"
