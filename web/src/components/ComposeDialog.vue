@@ -400,7 +400,10 @@ const title = computed(() =>
             <button type="button" :aria-label="`${f.name} entfernen`" @click="removeFile(i)"><X :size="14" /></button>
           </li>
         </ul>
+      </div>
 
+      <!-- Ausserhalb des Scrollbereichs: Meldungen muessen neben dem Senden-Knopf sichtbar sein. -->
+      <div v-if="error || confirmClose" class="space-y-2 border-t border-border px-5 pt-3" data-test="compose-notices">
         <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
         <p v-if="confirmClose" class="notice" role="alert">
           Der Entwurf wird nicht gespeichert.
