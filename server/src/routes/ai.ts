@@ -28,6 +28,7 @@ export function aiRoutes(ctx: AppContext): Router {
     const body = schema.parse(req.body);
     const account = ctx.store.getAccount(body.accountId);
     if (!account) throw new HttpError(404, 'Konto nicht gefunden.');
+    if (account.enabled === false) throw new HttpError(409, 'Dieses Konto ist pausiert.');
     if (!ctx.ai.isConfigured()) throw new HttpError(400, 'ANTHROPIC_API_KEY ist nicht gesetzt.');
 
     let mail: AiMail | null = null;

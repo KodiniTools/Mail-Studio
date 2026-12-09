@@ -28,20 +28,24 @@ interface FakeClient {
   list: () => Promise<[]>;
 }
 
-function setup() {
+function setup(connectErrors: unknown[] = []) {
   const created: FakeClient[] = [];
   const createClient = vi.fn(() => {
     const client: FakeClient = {
       id: created.length + 1,
       usable: false,
       loggedOut: false,
-      connect: () =>
-        new Promise<void>((resolve) =>
+      connect: () => {
+        const failure = connectErrors.shift();
+        // imapflow wirft Objekte mit code/authenticationFailed; fuer den Test genuegt ein Error mit diesen Feldern.
+        if (failure) return Promise.reject(Object.assign(new Error('connect'), failure));
+        return new Promise<void>((resolve) =>
           setTimeout(() => {
             client.usable = true;
             resolve();
           }, 5),
-        ),
+        );
+      },
       logout: () => {
         client.loggedOut = true;
         client.usable = false;
@@ -58,6 +62,7 @@ function setup() {
     resolveAuth: () => Promise.resolve({ user: 'a@b.ch', pass: 'x' }),
     tlsInsecure: false,
     createClient,
+    retryDelayMs: 0,
   });
   return { imap, created, createClient };
 }
@@ -81,5 +86,24 @@ describe('ImapService: Verbindungen', () => {
     expect(created[1]!.loggedOut).toBe(false);
     expect(created[1]!.usable).toBe(true);
     await imap.closeAll();
+  });
+
+  it('versucht einen Haenger beim Verbindungsaufbau genau einmal erneut', async () => {
+    const { imap, createClient } = setup([{ code: 'CONNECT_TIMEOUT' }]);
+    await expect(imap.listFolders(account)).resolves.toEqual([]);
+    expect(createClient).toHaveBeenCalledTimes(2);
+    await imap.closeAll();
+  });
+
+  it('gibt nach dem zweiten Haenger auf', async () => {
+    const { imap, createClient } = setup([{ code: 'CONNECT_TIMEOUT' }, { code: 'GREETING_TIMEOUT' }]);
+    await expect(imap.listFolders(account)).rejects.toMatchObject({ code: 'GREETING_TIMEOUT' });
+    expect(createClient).toHaveBeenCalledTimes(2);
+  });
+
+  it('wiederholt abgelehnte Zugangsdaten nie', async () => {
+    const { imap, createClient } = setup([{ authenticationFailed: true, code: 'ECONNRESET' }]);
+    await expect(imap.listFolders(account)).rejects.toMatchObject({ authenticationFailed: true });
+    expect(createClient).toHaveBeenCalledTimes(1);
   });
 });

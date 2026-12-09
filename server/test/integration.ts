@@ -330,6 +330,14 @@ async function main(): Promise<void> {
     );
     step('Verschieben in einen beschreibbaren Ordner');
 
+    const pause = await api(`/api/accounts/${id}`, { method: 'PATCH', json: { enabled: false } });
+    assert.equal(pause.json.account.enabled, false);
+    assert.equal((await api(`/api/accounts/${id}/folders`)).status, 409);
+    const resume = await api(`/api/accounts/${id}`, { method: 'PATCH', json: { enabled: true } });
+    assert.equal(resume.json.account.enabled, true);
+    assert.equal((await api(`/api/accounts/${id}/folders`)).status, 200);
+    step('Pausieren und Aktivieren ohne erneute Eingabe der Zugangsdaten');
+
     // Verbindung serverseitig kappen: die naechste Anfrage muss sich selbst erholen.
     app.ctx.imap.drop(id);
     assert.equal((await api(`/api/accounts/${id}/folders`)).status, 200);

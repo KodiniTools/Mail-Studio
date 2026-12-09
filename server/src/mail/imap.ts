@@ -64,6 +64,8 @@ export interface ImapDeps {
   cacheMaxBytes?: number;
   /** Nur fuer Tests: ersetzt den Aufbau der IMAP-Verbindung. */
   createClient?: (endpoint: ServerEndpoint, auth: MailAuth, tlsInsecure: boolean) => ImapFlow;
+  /** Nur fuer Tests: Wartezeit vor dem zweiten Verbindungsversuch. */
+  retryDelayMs?: number;
 }
 
 function buildClient(endpoint: ServerEndpoint, auth: MailAuth, tlsInsecure: boolean): ImapFlow {
@@ -89,6 +91,26 @@ export async function testImapLogin(endpoint: ServerEndpoint, auth: MailAuth, tl
   } finally {
     await client.logout().catch(() => client.close());
   }
+}
+
+const TRANSIENT_CODES = new Set([
+  'CONNECT_TIMEOUT',
+  'GREETING_TIMEOUT',
+  'UPGRADE_TIMEOUT',
+  // imapflow: Gegenstelle schliesst waehrend des Verbindungsaufbaus
+  'ClosedAfterConnectTLS',
+  'ClosedAfterConnectText',
+  'EConnectionClosed',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'EAI_AGAIN',
+  'EPIPE',
+]);
+
+export function isTransientConnectError(err: unknown): boolean {
+  const e = err as { code?: string; authenticationFailed?: boolean } | null | undefined;
+  return e?.authenticationFailed !== true && typeof e?.code === 'string' && TRANSIENT_CODES.has(e.code);
 }
 
 function hasAttachment(node: MessageStructureObject | undefined): boolean {
@@ -146,14 +168,27 @@ export class ImapService {
     }
     const created = (async () => {
       const auth = await this.deps.resolveAuth(account);
-      const client = (this.deps.createClient ?? buildClient)(account.imap, auth, this.deps.tlsInsecure);
-      const onGone = (): void => {
-        if (this.clients.get(account.id) === created) this.clients.delete(account.id);
-      };
-      client.on('error', onGone);
-      client.on('close', onGone);
-      await client.connect();
-      return client;
+      for (let attempt = 0; ; attempt += 1) {
+        const client = (this.deps.createClient ?? buildClient)(account.imap, auth, this.deps.tlsInsecure);
+        const onGone = (): void => {
+          if (this.clients.get(account.id) === created) this.clients.delete(account.id);
+        };
+        client.on('error', onGone);
+        client.on('close', onGone);
+        try {
+          await client.connect();
+          return client;
+        } catch (err) {
+          client.close();
+          // Einzelne Haenger beim Verbindungsaufbau kommen vor: genau ein zweiter Versuch.
+          // Abgelehnte Zugangsdaten werden nie wiederholt (Schutz vor Kontosperren).
+          if (attempt === 0 && isTransientConnectError(err)) {
+            await new Promise((resolve) => setTimeout(resolve, this.deps.retryDelayMs ?? 500));
+            continue;
+          }
+          throw err;
+        }
+      }
     })();
     this.clients.set(account.id, created);
     try {

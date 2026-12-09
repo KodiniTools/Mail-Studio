@@ -93,6 +93,8 @@ export function mailRoutes(ctx: AppContext): Router {
   function account(req: Request): StoredAccount {
     const found = ctx.store.getAccount(String(req.params.id));
     if (!found) throw new HttpError(404, 'Konto nicht gefunden.');
+    if (found.enabled === false)
+      throw new HttpError(409, 'Dieses Konto ist pausiert. Unter „Konten“ wieder aktivieren.');
     return found;
   }
 

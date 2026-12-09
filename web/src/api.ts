@@ -117,7 +117,7 @@ export const api = {
     request<{ account: Account }>('accounts', { method: 'POST', json: input, timeoutMs: 60_000 }),
   updateAccount: (
     id: string,
-    patch: Partial<Pick<Account, 'label' | 'fromName' | 'signature'>> & { password?: string },
+    patch: Partial<Pick<Account, 'label' | 'fromName' | 'signature' | 'enabled'>> & { password?: string },
   ) => request<{ account: Account }>(`accounts/${enc(id)}`, { method: 'PATCH', json: patch, timeoutMs: 60_000 }),
   testAccount: (id: string) =>
     request<{ ok: true }>(`accounts/${enc(id)}/test`, { method: 'POST', json: {}, timeoutMs: 60_000 }),

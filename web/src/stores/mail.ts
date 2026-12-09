@@ -37,7 +37,9 @@ export const useMailStore = defineStore('mail', () => {
   let listCtl: AbortController | null = null;
   let messageCtl: AbortController | null = null;
 
-  const account = computed(() => accounts.value.find((a) => a.id === accountId.value) ?? null);
+  /** Nur aktive Konten erscheinen im Postfach und beim Verfassen. Pausierte bleiben unter „Konten“. */
+  const activeAccounts = computed(() => accounts.value.filter((a) => a.enabled));
+  const account = computed(() => activeAccounts.value.find((a) => a.id === accountId.value) ?? null);
   const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
   const currentFolder = computed(() => folders.value.find((f) => f.path === folder.value) ?? null);
 
@@ -60,8 +62,8 @@ export const useMailStore = defineStore('mail', () => {
       const res = await api.accounts();
       accounts.value = res.accounts;
       accountsLoaded.value = true;
-      if (!accounts.value.some((a) => a.id === accountId.value)) {
-        accountId.value = accounts.value[0]?.id ?? null;
+      if (!activeAccounts.value.some((a) => a.id === accountId.value)) {
+        accountId.value = activeAccounts.value[0]?.id ?? null;
         resetMailbox();
       }
     } catch (err) {
@@ -236,6 +238,7 @@ export const useMailStore = defineStore('mail', () => {
 
   return {
     accounts,
+    activeAccounts,
     accountsLoaded,
     accountId,
     account,

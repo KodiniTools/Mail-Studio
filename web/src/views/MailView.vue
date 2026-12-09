@@ -32,6 +32,20 @@ function onSent(warning: string | null): void {
     <LoaderCircle :size="18" class="spin" /> Konten werden geladen
   </div>
 
+  <div
+    v-else-if="mail.accounts.length > 0 && mail.activeAccounts.length === 0"
+    class="flex h-full items-center justify-center p-6"
+  >
+    <div class="card max-w-[460px] p-8 text-center">
+      <Inbox :size="34" :stroke-width="1.8" class="mx-auto mb-3 text-link" />
+      <h1 class="mb-2 text-[24px]">Alle Postfächer sind pausiert</h1>
+      <p class="mb-6 text-muted-foreground">
+        Die Zugangsdaten sind gespeichert. Aktivieren Sie ein Konto, um es wieder im Postfach zu sehen.
+      </p>
+      <RouterLink :to="{ name: 'accounts' }" class="btn btn-primary btn-lg no-underline">Zu den Konten</RouterLink>
+    </div>
+  </div>
+
   <div v-else-if="mail.accounts.length === 0" class="flex h-full items-center justify-center p-6">
     <div class="card max-w-[460px] p-8 text-center">
       <Inbox :size="34" :stroke-width="1.8" class="mx-auto mb-3 text-link" />
@@ -59,7 +73,7 @@ function onSent(warning: string | null): void {
         <div class="space-y-1 border-b border-border p-3">
           <p class="eyebrow px-2 pb-1">Konten</p>
           <button
-            v-for="a in mail.accounts"
+            v-for="a in mail.activeAccounts"
             :key="a.id"
             class="block w-full rounded-xl px-3 py-2 text-left transition-colors hover:bg-secondary"
             :class="a.id === mail.accountId ? 'bg-muted' : ''"

@@ -26,6 +26,14 @@ export function describeMailError(err: unknown): string {
       return 'Mailserver nicht gefunden. Hostnamen pruefen.';
     case 'ECONNREFUSED':
       return 'Mailserver lehnt die Verbindung ab. Port pruefen.';
+    case 'ClosedAfterConnectTLS':
+    case 'ClosedAfterConnectText':
+    case 'EConnectionClosed':
+      return 'Der Mailserver hat die Verbindung geschlossen. Bitte erneut versuchen.';
+    case 'CONNECT_TIMEOUT':
+    case 'GREETING_TIMEOUT':
+    case 'UPGRADE_TIMEOUT':
+      return 'Der Mailserver hat nicht rechtzeitig geantwortet. Bitte erneut versuchen.';
     case 'ETIMEDOUT':
     case 'ETIMEOUT':
     case 'ESOCKET':

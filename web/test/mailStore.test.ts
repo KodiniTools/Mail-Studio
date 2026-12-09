@@ -91,4 +91,39 @@ describe('mail store', () => {
     await mail.goToPage(-5);
     expect(mail.page).toBe(1);
   });
+  it('pausierte Konten erscheinen nicht im Postfach; ist das gewaehlte pausiert, rueckt das naechste aktive nach', async () => {
+    const acc = (id: string, enabled: boolean) => ({
+      id,
+      label: id,
+      email: `${id}@b.ch`,
+      fromName: '',
+      signature: '',
+      provider: 'imap',
+      user: id,
+      imap: { host: 'i', port: 993, secure: true },
+      smtp: { host: 's', port: 465, secure: true },
+      createdAt: '',
+      enabled,
+    });
+    let list = [acc('a', true), acc('b', true)];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse({ accounts: list }))),
+    );
+    const mail = useMailStore();
+    await mail.loadAccounts();
+    expect(mail.accountId).toBe('a');
+    expect(mail.activeAccounts.map((x) => x.id)).toEqual(['a', 'b']);
+
+    list = [acc('a', false), acc('b', true)];
+    await mail.loadAccounts();
+    expect(mail.accounts).toHaveLength(2);
+    expect(mail.activeAccounts.map((x) => x.id)).toEqual(['b']);
+    expect(mail.accountId).toBe('b');
+
+    list = [acc('a', false), acc('b', false)];
+    await mail.loadAccounts();
+    expect(mail.accountId).toBeNull();
+    expect(mail.account).toBeNull();
+  });
 });

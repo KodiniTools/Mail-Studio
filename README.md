@@ -10,7 +10,7 @@ Privater Web-Mailclient für den eigenen VPS: mehrere Postfächer verbinden, E-M
 
 | Bereich | Verhalten |
 |---|---|
-| Konten | Beliebig viele Postfächer: Gmail (App-Passwort), Outlook / Microsoft 365 (Anmeldung bei Microsoft, OAuth 2), eigene Domain über IMAP/SMTP (z. B. Hostinger) |
+| Konten | Beliebig viele Postfächer, einzeln pausierbar (Zugangsdaten bleiben gespeichert): Gmail (App-Passwort), Outlook / Microsoft 365 (Anmeldung bei Microsoft, OAuth 2), eigene Domain über IMAP/SMTP (z. B. Hostinger) |
 | Lesen | Live per IMAP aus dem Postfach. Auf dem VPS liegt keine Mail-Datenbank; geöffnete Mails bleiben höchstens 5 Minuten im Arbeitsspeicher |
 | Anhänge | PDF, Bilder und Textdateien öffnen direkt in der App, alles andere als Download |
 | Claude | Zusammenfassen, Antwort entwerfen, überarbeiten, übersetzen, Anhänge auswerten (PDF, Bilder, Text). Claude sendet nie selbst |
@@ -44,34 +44,72 @@ Die Schrift `Supreme-Regular.woff2` gehört nach `web/public/fonts/`. Ohne die D
 
 ## Auf dem VPS einrichten (einmalig)
 
+Der Server baut direkt aus dem Repo. Befehle einzeln ausführen, nicht als Block einfügen: `npm run setup` erwartet zwischendurch Eingaben.
+
 ```bash
-# 1. DNS: A-Record mail.kodinitools.com -> IP des VPS
+# 1. DNS: A-Record mail -> IP des VPS, prüfen mit
+dig +short mail.kodinitools.com
 
-# 2. Von Windows aus den Code hochladen (legt /var/www/mail-studio an)
-#    PowerShell im Projektordner:
-#    .\deploy\deploy.ps1 -Server root@DEINE-IP
-
-# 3. Auf dem Server: .env erzeugen, Passwort und 2FA setzen
-cd /var/www/mail-studio/server
-npm run setup
-#    Der QR-Code erscheint im Terminal: mit einer Authenticator-App scannen.
-
-# 4. Claude-Schlüssel eintragen (ohne die Datei von Hand zu bearbeiten)
-sed -i 's|^ANTHROPIC_API_KEY=.*|ANTHROPIC_API_KEY=sk-ant-DEIN-SCHLUESSEL|' .env
-
-# 5. Starten
-pm2 start ../deploy/ecosystem.config.cjs && pm2 save
-
-# 6. Nginx (Dateien aus deploy/ per scp nach /tmp kopiert)
-cp /tmp/nginx-mail-studio-proxy.conf /etc/nginx/snippets/mail-studio-proxy.conf
-cp /tmp/nginx-mail-studio.conf /etc/nginx/sites-available/mail-studio
-ln -s /etc/nginx/sites-available/mail-studio /etc/nginx/sites-enabled/mail-studio
-echo 'limit_req_zone $binary_remote_addr zone=mailstudio_login:10m rate=10r/m;' > /etc/nginx/conf.d/mail-studio-limit.conf
-certbot certonly --nginx -d mail.kodinitools.com
-nginx -t && systemctl reload nginx
+# 2. Code holen und bauen (Node 20 oder neuer)
+git clone https://github.com/KodiniTools/Mail-Studio.git /var/www/mail-studio
+cd /var/www/mail-studio/server && npm ci --no-audit --no-fund && npm run build
+cd /var/www/mail-studio/web && npm ci --no-audit --no-fund && npm run build
 ```
 
-Spätere Updates: nur noch `.\deploy\deploy.ps1 -Server root@DEINE-IP`. Die `.env` und `server/data/` auf dem Server bleiben dabei unberührt.
+```bash
+# 3. Einrichten: fragt Adresse, Claude-Schlüssel (unsichtbar), Passwort und 2FA ab
+cd /var/www/mail-studio/server
+npm run setup
+```
+
+```bash
+# 4. Starten
+pm2 start ../deploy/ecosystem.config.cjs && pm2 save
+curl -s http://127.0.0.1:3090/api/health      # erwartet: {"ok":true}
+```
+
+```bash
+# 5. Nginx: erst ohne SSL, den HTTPS-Teil trägt certbot ein
+cp /var/www/mail-studio/deploy/nginx-mail-studio-proxy.conf /etc/nginx/snippets/mail-studio-proxy.conf
+echo 'limit_req_zone $binary_remote_addr zone=mailstudio_login:10m rate=10r/m;' > /etc/nginx/conf.d/mail-studio-limit.conf
+cp /var/www/mail-studio/deploy/nginx-mail-studio.conf /etc/nginx/sites-available/mail-studio
+ln -s /etc/nginx/sites-available/mail-studio /etc/nginx/sites-enabled/mail-studio
+nginx -t && systemctl reload nginx
+certbot --nginx -d mail.kodinitools.com
+```
+
+Der Login funktioniert erst über HTTPS, weil das Sitzungs-Cookie nur verschlüsselt gesetzt wird.
+
+### Updates
+
+```powershell
+git push
+ssh root@DEINE-IP "bash /var/www/mail-studio/deploy/update.sh"
+```
+
+`update.sh` holt den Stand aus `main`, baut, startet neu und prüft, ob die App antwortet. Die `.env` und `server/data/` bleiben unberührt.
+
+Ist das Repo privat, braucht der Server einen Deploy-Key:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/mail_studio_deploy -N "" -C "vps-mail-studio"
+cat ~/.ssh/mail_studio_deploy.pub     # auf GitHub: Repo -> Settings -> Deploy keys (ohne Schreibrecht)
+cd /var/www/mail-studio
+git remote set-url origin git@github.com:KodiniTools/Mail-Studio.git
+git config core.sshCommand "ssh -i ~/.ssh/mail_studio_deploy -o IdentitiesOnly=yes"
+git pull --ff-only
+```
+
+Alternativ ohne Git auf dem Server: `deploy\deploy.ps1` baut lokal und lädt per SCP hoch (`powershell -ExecutionPolicy Bypass -File .\deploy\deploy.ps1 -Server root@DEINE-IP`).
+
+### Claude-Schlüssel nachträglich setzen oder ersetzen
+
+Fragt den Schlüssel unsichtbar ab, er landet weder im Verlauf noch auf dem Bildschirm:
+
+```bash
+read -rs -p "Neuen Schluessel einfuegen und Enter: " K && sed -i -E "s#^(ANTHROPIC_API_KEY=.*)\$#ANTHROPIC_API_KEY=$K#" /var/www/mail-studio/server/.env && unset K && echo " eingetragen"
+pm2 restart mail-studio --update-env
+```
 
 Falls auf dem VPS Traefik statt Nginx die Ports 80/443 hält: dort eine Route für `mail.kodinitools.com` auf `http://127.0.0.1:3090` anlegen. Der Node-Prozess braucht nur `X-Forwarded-For` und `X-Forwarded-Proto`.
 
@@ -79,7 +117,7 @@ Die Login-Sperre zählt Fehlversuche pro Client-IP und liest diese aus `X-Forwar
 
 ## Postfächer verbinden
 
-**Gmail:** Im Google-Konto die Bestätigung in zwei Schritten einschalten, dann unter `myaccount.google.com/apppasswords` ein App-Passwort erzeugen und in der App eintragen. Bei Google-Workspace-Konten kann der Administrator App-Passwörter gesperrt haben.
+**Gmail:** Im Google-Konto die 2‑Faktor-Authentifizierung einschalten (`myaccount.google.com` → „Sicherheit und Anmeldung“), dann unter `myaccount.google.com/apppasswords` ein App-Passwort erzeugen und in der App eintragen. Jedes Google-Konto braucht sein eigenes. Ein neues Google-Passwort macht alle App-Passwörter ungültig. Bei Google-Workspace-Konten kann der Administrator App-Passwörter gesperrt haben.
 
 **Eigene Domain / Hostinger:** In der App „Eigenes Postfach“ wählen. Der Knopf „Hostinger-Werte einsetzen“ trägt `imap.hostinger.com:993` und `smtp.hostinger.com:465` ein.
 
@@ -99,6 +137,8 @@ pm2 restart mail-studio --update-env
 ```
 
 `MS_TENANT=common` erlaubt Geschäfts- und Privatkonten. Nur Privatkonten: `consumers`.
+
+**Pausieren und Entfernen:** „Pausieren“ nimmt ein Konto aus dem Postfach, behält aber die Zugangsdaten; „Aktivieren“ holt es mit einem Klick zurück. „Entfernen“ löscht das Konto samt Zugangsdaten endgültig.
 
 ## Sicherheit
 
