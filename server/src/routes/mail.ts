@@ -5,11 +5,31 @@ import { z } from 'zod';
 import type { AppContext } from '../app.js';
 import { describeMailError, HttpError } from '../errors.js';
 import type { AddressInfo, CachedMessage } from '../mail/imap.js';
+import {
+  defaultDesign,
+  LOGO_CID,
+  markupToPlain,
+  parseLogo,
+  renderBrandedHtml,
+  type MailDesign,
+} from '../mail/branded.js';
 import { htmlToPlainText, sanitizeMailHtml } from '../mail/sanitize.js';
 import { buildMail, sendBuiltMail, type OutgoingAttachment } from '../mail/smtp.js';
 import type { StoredAccount } from '../store.js';
+import { designSchema } from './accounts.js';
 
 const MAX_OUTGOING_BYTES = 25 * 1024 * 1024;
+
+const previewSchema = z.object({
+  body: z.string().max(500_000),
+  quoted: z.string().max(500_000).default(''),
+  /** Noch nicht gespeichertes Design, z. B. aus der Konten-Seite. */
+  design: designSchema.optional(),
+});
+
+export function designOf(acc: StoredAccount): MailDesign {
+  return acc.design ?? defaultDesign(acc.fromName || acc.label);
+}
 
 const folderSchema = z.string().min(1).max(500);
 const uidSchema = z.coerce.number().int().positive();
@@ -30,6 +50,8 @@ const sendSchema = z.object({
   mode: z.enum(['new', 'reply', 'forward']).default('new'),
   original: z.object({ folder: folderSchema, uid: z.number().int().positive() }).optional(),
   forwardAttachments: z.boolean().default(false),
+  /** Gesetzt = zusaetzlich gestaltete HTML-Fassung mit dem Design des Kontos senden. */
+  styled: z.object({ body: z.string().max(500_000), quoted: z.string().max(500_000).default('') }).optional(),
 });
 
 function addresses(obj: AddressObject | AddressObject[] | undefined): AddressInfo[] {
@@ -158,6 +180,14 @@ export function mailRoutes(ctx: AppContext): Router {
     res.json({ ok: true });
   });
 
+  router.post('/preview', (req, res) => {
+    const acc = account(req);
+    const body = previewSchema.parse(req.body);
+    const design = body.design ?? designOf(acc);
+    // In der Vorschau steht das Logo direkt als data:-URL im HTML.
+    res.json({ html: renderBrandedHtml(body.body, body.quoted, design, parseLogo(design.logo) ? design.logo : null) });
+  });
+
   router.post('/send', upload.array('attachments', 10), async (req, res) => {
     const acc = account(req);
     let payload: unknown;
@@ -210,12 +240,23 @@ export function mailRoutes(ctx: AppContext): Router {
       throw new HttpError(413, 'Anhaenge sind zusammen groesser als 25 MB.');
     }
 
+    let html: string | undefined;
+    let inlineImages: { cid: string; contentType: string; content: Buffer }[] = [];
+    if (body.styled) {
+      const design = designOf(acc);
+      const logo = parseLogo(design.logo);
+      html = renderBrandedHtml(body.styled.body, body.styled.quoted, design, logo ? `cid:${LOGO_CID}` : null);
+      if (logo) inlineImages = [{ cid: LOGO_CID, ...logo }];
+    }
+
     const built = await buildMail(acc, {
       to: body.to,
       cc: body.cc,
       bcc: body.bcc,
       subject: body.subject,
-      text: body.text,
+      text: body.styled ? markupToPlain(body.text) : body.text,
+      html,
+      inlineImages,
       inReplyTo,
       references,
       attachments,

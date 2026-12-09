@@ -5,7 +5,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useMailStore } from '@/stores/mail';
-import type { Account, Provider } from '@/types';
+import DesignEditor from '@/components/DesignEditor.vue';
+import type { Account, MailDesign, Provider } from '@/types';
+import { defaultDesign } from '@/utils';
 
 type Tab = 'gmail' | 'microsoft' | 'imap';
 
@@ -35,6 +37,7 @@ const form = reactive({
 
 const editing = ref<string | null>(null);
 const edit = reactive({ label: '', fromName: '', signature: '', password: '' });
+const editDesign = ref<MailDesign>(defaultDesign(''));
 const rowBusy = ref<string | null>(null);
 const rowMessage = ref<{ id: string; ok: boolean; text: string } | null>(null);
 const confirmDelete = ref<string | null>(null);
@@ -115,6 +118,7 @@ function connectMicrosoft(): void {
 function startEdit(a: Account): void {
   editing.value = a.id;
   Object.assign(edit, { label: a.label, fromName: a.fromName, signature: a.signature, password: '' });
+  editDesign.value = a.design ? { ...a.design } : defaultDesign(a.fromName || a.label);
   rowMessage.value = null;
 }
 
@@ -126,6 +130,7 @@ async function saveEdit(a: Account): Promise<void> {
       label: edit.label.trim() || a.label,
       fromName: edit.fromName.trim(),
       signature: edit.signature,
+      design: editDesign.value,
       ...(edit.password ? { password: edit.password } : {}),
     });
     editing.value = null;
@@ -233,6 +238,9 @@ async function remove(a: Account): Promise<void> {
             <div class="sm:col-span-2">
               <label class="label" :for="`s-${a.id}`">Signatur</label
               ><textarea :id="`s-${a.id}`" v-model="edit.signature" class="field" rows="3" maxlength="2000" />
+            </div>
+            <div class="sm:col-span-2">
+              <DesignEditor v-model="editDesign" :account-id="a.id" :fallback-name="edit.fromName || a.label" />
             </div>
             <div v-if="a.provider !== 'microsoft'" class="sm:col-span-2">
               <label class="label" :for="`p-${a.id}`">Neues Passwort (leer lassen, um es zu behalten)</label>

@@ -10,12 +10,22 @@ export interface OutgoingAttachment {
   content: Buffer;
 }
 
+/** Im HTML per cid: eingebundenes Bild, z. B. das Logo. */
+export interface InlineImage {
+  cid: string;
+  contentType: string;
+  content: Buffer;
+}
+
 export interface OutgoingMail {
   to: string[];
   cc: string[];
   bcc: string[];
   subject: string;
   text: string;
+  /** Optionale gestaltete Fassung; text bleibt die Textfassung. */
+  html?: string;
+  inlineImages?: InlineImage[];
   inReplyTo?: string;
   references?: string[];
   attachments: OutgoingAttachment[];
@@ -38,14 +48,25 @@ export async function buildMail(account: StoredAccount, mail: OutgoingMail): Pro
     bcc: mail.bcc.length ? mail.bcc : undefined,
     subject: mail.subject,
     text: mail.text,
+    html: mail.html,
     messageId,
     inReplyTo: mail.inReplyTo,
     references: mail.references?.length ? mail.references : undefined,
-    attachments: mail.attachments.map((a) => ({
-      filename: a.filename,
-      contentType: a.contentType,
-      content: a.content,
-    })),
+    attachments: [
+      ...mail.attachments.map((a) => ({
+        filename: a.filename,
+        contentType: a.contentType,
+        content: a.content,
+      })),
+      ...(mail.html ? (mail.inlineImages ?? []) : []).map((img) => ({
+        cid: img.cid,
+        filename:
+          img.contentType === 'image/png' ? 'logo.png' : img.contentType === 'image/gif' ? 'logo.gif' : 'logo.jpg',
+        contentType: img.contentType,
+        content: img.content,
+        contentDisposition: 'inline' as const,
+      })),
+    ],
   });
   const raw = await new Promise<Buffer>((resolve, reject) => {
     composer.compile().build((err, message) => (err ? reject(err) : resolve(message)));

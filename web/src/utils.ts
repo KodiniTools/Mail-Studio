@@ -1,4 +1,4 @@
-import type { Address, ComposeDraft, MessageDetail } from './types';
+import type { Address, ComposeDraft, MailDesign, MessageDetail } from './types';
 
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
@@ -96,6 +96,7 @@ export function newDraft(ctx: ComposeContext): ComposeDraft {
     quoted: '',
     originalAttachments: [],
     forwardAttachments: false,
+    styled: false,
   };
 }
 
@@ -122,6 +123,7 @@ export function replyDraft(msg: MessageDetail, ctx: ComposeContext, all: boolean
     original: { folder: msg.folder, uid: msg.uid },
     originalAttachments: [],
     forwardAttachments: false,
+    styled: false,
   };
 }
 
@@ -146,6 +148,7 @@ export function forwardDraft(msg: MessageDetail, ctx: ComposeContext): ComposeDr
     original: { folder: msg.folder, uid: msg.uid },
     originalAttachments: attachments,
     forwardAttachments: attachments.length > 0,
+    styled: false,
   };
 }
 
@@ -201,4 +204,22 @@ export function mailFrameDocument(html: string, allowRemoteImages: boolean): str
     html,
     '</body></html>',
   ].join('');
+}
+
+/** Standard-Design, gleich wie auf dem Server (defaultDesign in server/src/mail/branded.ts). */
+export function defaultDesign(brandName: string): MailDesign {
+  return {
+    brandName,
+    logo: '',
+    headerBg: '#0a1324',
+    headerText: '#f2eee2',
+    accent: '#8f6320',
+    text: '#14213a',
+    background: '#f6f5f1',
+  };
+}
+
+/** Offene Platzhalter wie {{Name}} im Text. */
+export function openPlaceholders(text: string): string[] {
+  return [...new Set([...text.matchAll(/\{\{\s*([^{}\n]{1,40}?)\s*\}\}/g)].map((m) => m[1]!))];
 }
