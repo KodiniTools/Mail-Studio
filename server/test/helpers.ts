@@ -16,9 +16,9 @@ export class FakeAi implements AiRunner {
   isConfigured(): boolean {
     return true;
   }
-  async run(prompt: BuiltPrompt): Promise<string> {
+  run(prompt: BuiltPrompt): Promise<string> {
     this.prompts.push(prompt);
-    return 'KI-Antwort';
+    return Promise.resolve('KI-Antwort');
   }
 }
 

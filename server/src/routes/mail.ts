@@ -166,7 +166,8 @@ export function mailRoutes(ctx: AppContext): Router {
     const acc = account(req);
     let payload: unknown;
     try {
-      payload = JSON.parse(String((req.body as { payload?: unknown }).payload ?? ''));
+      const raw = (req.body as { payload?: unknown }).payload;
+      payload = JSON.parse(typeof raw === 'string' ? raw : '');
     } catch {
       throw new HttpError(400, 'Feld "payload" fehlt oder ist kein JSON.');
     }

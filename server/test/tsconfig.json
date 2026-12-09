@@ -1,0 +1,9 @@
+{
+  // Nur fuer Editor und ESLint: Tests mit Typinformationen pruefen. Der Build nutzt ../tsconfig.json.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true
+  },
+  "include": ["../src", "."]
+}

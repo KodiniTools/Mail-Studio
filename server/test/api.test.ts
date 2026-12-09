@@ -121,4 +121,18 @@ describe('API: Anmeldung und Schutz', () => {
     expect(body).not.toMatch(/secretEnc|SuperGeheim123/);
     expect(app.ctx.store.readSecret(app.ctx.store.getAccount('acc-1')!)).toEqual({ type: 'password', pass: 'SuperGeheim123' });
   });
+  it('Senden: fehlendes oder mehrfaches payload-Feld ergibt 400', async () => {
+    // Nutzt das Konto aus dem vorherigen Test; der Fehler tritt vor jedem Mailserver-Kontakt auf.
+    const cookie = await app.login();
+    const missing = new FormData();
+    missing.set('nichts', 'x');
+    const a = await app.request('/api/accounts/acc-1/send', { method: 'POST', cookie, body: missing });
+    expect(a.status).toBe(400);
+    const twice = new FormData();
+    twice.append('payload', JSON.stringify({ to: ['x@y.ch'], text: 'hi' }));
+    twice.append('payload', JSON.stringify({ to: ['x@y.ch'], text: 'hi' }));
+    const b = await app.request('/api/accounts/acc-1/send', { method: 'POST', cookie, body: twice });
+    expect(b.status).toBe(400);
+    expect(await b.json()).toEqual({ error: 'Feld "payload" fehlt oder ist kein JSON.' });
+  });
 });
