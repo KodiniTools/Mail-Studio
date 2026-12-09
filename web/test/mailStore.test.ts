@@ -127,3 +127,103 @@ describe('mail store', () => {
     expect(mail.account).toBeNull();
   });
 });
+
+describe('mail store: Mehrfachauswahl', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.restoreAllMocks();
+  });
+
+  function summary(uid: number) {
+    return { ...page('x').items[0]!, uid, subject: `Mail ${uid}` };
+  }
+
+  function listPage(uids: number[]): MessagePage {
+    return { total: uids.length, page: 1, pageSize: 40, items: uids.map(summary) };
+  }
+
+  /** Simuliert den Server: Sammel-Aktionen entfernen die UIDs aus dem Ordner. */
+  function fakeServer(initial: number[]) {
+    let inFolder = [...initial];
+    const calls: { path: string; body: unknown }[] = [];
+    const fetchMock = vi.fn((url: string, init: RequestInit = {}) => {
+      const u = new URL(url);
+      if (init.method === 'POST') {
+        const body = JSON.parse(init.body as string) as { uids: number[] };
+        calls.push({ path: u.pathname, body });
+        inFolder = inFolder.filter((uid) => !body.uids.includes(uid));
+        return Promise.resolve(jsonResponse({ ok: true, count: body.uids.length }));
+      }
+      if (u.pathname.endsWith('/folders')) return Promise.resolve(jsonResponse({ folders: [] }));
+      return Promise.resolve(jsonResponse(listPage(inFolder)));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return { calls };
+  }
+
+  it('markiert einzeln und seitenweise und hebt die Auswahl wieder auf', async () => {
+    fakeServer([1, 2, 3]);
+    const mail = useMailStore();
+    mail.accountId = 'a1';
+    await mail.loadMessages();
+
+    mail.toggleSelect(2);
+    expect([...mail.selection]).toEqual([2]);
+    expect(mail.allOnPageSelected).toBe(false);
+    mail.toggleSelectAllOnPage();
+    expect(mail.selectedCount).toBe(3);
+    expect(mail.allOnPageSelected).toBe(true);
+    mail.toggleSelectAllOnPage();
+    expect(mail.selectedCount).toBe(0);
+    mail.toggleSelect(1);
+    mail.toggleSelect(1);
+    expect(mail.selectedCount).toBe(0);
+  });
+
+  it('loescht alle markierten Mails mit einer Anfrage und schliesst eine betroffene offene Mail', async () => {
+    const { calls } = fakeServer([1, 2, 3]);
+    const mail = useMailStore();
+    mail.accountId = 'a1';
+    await mail.loadMessages();
+    mail.selectedUid = 2;
+    mail.toggleSelect(1);
+    mail.toggleSelect(2);
+
+    expect(await mail.bulkTrash()).toBe(true);
+    expect(calls).toEqual([{ path: '/api/accounts/a1/messages/trash', body: { folder: 'INBOX', uids: [1, 2] } }]);
+    expect(mail.selectedUid).toBeNull();
+    expect(mail.selectedCount).toBe(0);
+    expect(mail.items.map((m) => m.uid)).toEqual([3]);
+  });
+
+  it('verschiebt markierte Mails und ignoriert den aktuellen Ordner als Ziel', async () => {
+    const { calls } = fakeServer([5, 6]);
+    const mail = useMailStore();
+    mail.accountId = 'a1';
+    await mail.loadMessages();
+    mail.toggleSelectAllOnPage();
+
+    expect(await mail.bulkMove('INBOX')).toBe(false);
+    expect(calls).toHaveLength(0);
+    expect(await mail.bulkMove('Archiv')).toBe(true);
+    expect(calls[0]).toEqual({
+      path: '/api/accounts/a1/messages/move',
+      body: { folder: 'INBOX', uids: [5, 6], destination: 'Archiv' },
+    });
+    expect(mail.items).toHaveLength(0);
+  });
+
+  it('Ordnerwechsel leert die Auswahl, Neuladen behaelt nur sichtbare Mails', async () => {
+    fakeServer([1, 2]);
+    const mail = useMailStore();
+    mail.accountId = 'a1';
+    await mail.loadMessages();
+    mail.toggleSelectAllOnPage();
+    mail.items = [];
+    mail.selection = new Set([1, 2, 99]);
+    await mail.loadMessages();
+    expect([...mail.selection].sort()).toEqual([1, 2]);
+    await mail.selectFolder('Archiv');
+    expect(mail.selectedCount).toBe(0);
+  });
+});

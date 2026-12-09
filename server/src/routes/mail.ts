@@ -33,6 +33,12 @@ export function designOf(acc: StoredAccount): MailDesign {
 
 const folderSchema = z.string().min(1).max(500);
 const uidSchema = z.coerce.number().int().positive();
+/** Mehrfachauswahl: hoechstens 500 UIDs pro Anfrage, doppelte werden entfernt. */
+const uidListSchema = z
+  .array(z.number().int().positive())
+  .min(1)
+  .max(500)
+  .transform((list) => [...new Set(list)]);
 
 const listQuery = z.object({
   folder: folderSchema.default('INBOX'),
@@ -180,6 +186,20 @@ export function mailRoutes(ctx: AppContext): Router {
     const body = z.object({ folder: folderSchema }).parse(req.body);
     await mailCall(() => ctx.imap.moveToTrash(acc, body.folder, uid));
     res.json({ ok: true });
+  });
+
+  router.post('/messages/trash', async (req, res) => {
+    const acc = account(req);
+    const body = z.object({ folder: folderSchema, uids: uidListSchema }).parse(req.body);
+    await mailCall(() => ctx.imap.trashMessages(acc, body.folder, body.uids));
+    res.json({ ok: true, count: body.uids.length });
+  });
+
+  router.post('/messages/move', async (req, res) => {
+    const acc = account(req);
+    const body = z.object({ folder: folderSchema, uids: uidListSchema, destination: folderSchema }).parse(req.body);
+    await mailCall(() => ctx.imap.moveMessages(acc, body.folder, body.uids, body.destination));
+    res.json({ ok: true, count: body.uids.length });
   });
 
   router.post('/preview', (req, res) => {
