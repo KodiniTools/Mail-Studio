@@ -113,6 +113,16 @@ describe('Anzeige', () => {
     expect(mailFrameDocument('<p>x</p>', true)).toContain('img-src data: https: http:;');
   });
 
+  it('iframe-Dokument bricht nur ueberlange Woerter um, nicht jede Zelle', () => {
+    const doc = mailFrameDocument('<p>x</p>', false);
+    expect(doc).toContain('overflow-wrap:break-word');
+    expect(doc).not.toContain('overflow-wrap:anywhere');
+  });
+
+  it('iframe-Dokument loest Sprungmarken im eigenen Dokument auf', () => {
+    expect(mailFrameDocument('<p>x</p>', false)).toContain('<base href="about:srcdoc" target="_blank">');
+  });
+
   it('Groessen und Ordnernamen', () => {
     expect(formatSize(512)).toBe('512 B');
     expect(formatSize(2048)).toBe('2 KB');
