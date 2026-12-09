@@ -122,6 +122,11 @@ describe('Anzeige', () => {
     expect(doc).not.toContain('overflow-wrap:anywhere');
   });
 
+  it('Alt-Text blockierter Bilder bleibt klein und sprengt die Bildbox nicht', () => {
+    const doc = mailFrameDocument('<img data-blocked="1" alt="Produktbild">', false);
+    expect(doc).toMatch(/img\[data-blocked\]\{[^}]*font-size:11px!important[^}]*overflow:hidden/);
+  });
+
   it('iframe-Dokument loest Sprungmarken im eigenen Dokument auf', () => {
     expect(mailFrameDocument('<p>x</p>', false)).toContain('<base href="about:srcdoc" target="_blank">');
   });

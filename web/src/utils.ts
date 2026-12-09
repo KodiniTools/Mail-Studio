@@ -196,7 +196,7 @@ export function mailFrameDocument(html: string, allowRemoteImages: boolean): str
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'; font-src data:">`,
     // about:srcdoc als Basis: Sprungmarken (#abschnitt) bleiben im Dokument statt auf die App-URL zu zeigen.
     '<base href="about:srcdoc" target="_blank">',
-    '<style>html{background:#fff}body{margin:16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14213a;overflow-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}a{color:#0f5aa8}img[data-blocked]{display:inline-block;min-width:24px;min-height:24px;border:1px dashed #b9b4a8;background:#f0eee8}blockquote{margin:0 0 0 8px;padding-left:12px;border-left:3px solid #e2dfd7}</style>',
+    '<style>html{background:#fff}body{margin:16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14213a;overflow-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}a{color:#0f5aa8}img[data-blocked]{display:inline-block;min-width:24px;min-height:24px;border:1px dashed #b9b4a8;background:#f0eee8;font-size:11px!important;line-height:1.3!important;color:#6b6b6b!important;overflow:hidden;overflow-wrap:normal;word-break:normal}blockquote{margin:0 0 0 8px;padding-left:12px;border-left:3px solid #e2dfd7}</style>',
     '</head><body>',
     html,
     '</body></html>',
