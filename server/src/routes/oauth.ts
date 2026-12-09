@@ -34,7 +34,14 @@ export function oauthRoutes(ctx: AppContext): Router {
         throw new HttpError(400, 'Unvollstaendige Antwort von Microsoft.');
       }
       const result = await msOauth.finish(state, code);
-      const existing = store.listAccounts().find((a) => a.email === result.email);
+      const sameAddress = store.listAccounts().filter((a) => a.email === result.email);
+      if (sameAddress.some((a) => a.provider !== 'microsoft')) {
+        throw new HttpError(
+          409,
+          `${result.email} ist bereits als anderes Konto (Gmail oder eigenes Postfach) verbunden. Dieses zuerst entfernen.`,
+        );
+      }
+      const existing = sameAddress[0];
       const account: StoredAccount = {
         id: existing?.id ?? randomUUID(),
         label: existing?.label ?? result.label,

@@ -38,6 +38,8 @@ export interface OAuthResult {
 export class MicrosoftOAuth {
   private readonly pending = new Map<string, Pending>();
   private readonly tokens = new Map<string, { accessToken: string; expiresAt: number }>();
+  /** Laufende Erneuerungen pro Konto: parallele Anfragen teilen sich eine, damit Microsoft nur einmal rotiert. */
+  private readonly refreshing = new Map<string, Promise<string>>();
 
   constructor(
     private readonly config: AppConfig,
@@ -107,7 +109,18 @@ export class MicrosoftOAuth {
   async accessTokenFor(account: StoredAccount): Promise<string> {
     const cached = this.tokens.get(account.id);
     if (cached && cached.expiresAt - Date.now() > 60_000) return cached.accessToken;
-    const secret = this.store.readSecret(account);
+    const running = this.refreshing.get(account.id);
+    if (running) return running;
+    const refresh = this.refresh(account).finally(() => {
+      if (this.refreshing.get(account.id) === refresh) this.refreshing.delete(account.id);
+    });
+    this.refreshing.set(account.id, refresh);
+    return refresh;
+  }
+
+  private async refresh(account: StoredAccount): Promise<string> {
+    // Frisch aus dem Store lesen: ein vorheriger Refresh kann das Token bereits rotiert haben.
+    const secret = this.store.readSecret(this.store.getAccount(account.id) ?? account);
     if (secret.type !== 'oauth') throw new HttpError(500, 'Konto hat keine OAuth-Zugangsdaten');
     const token = await this.requestToken({
       grant_type: 'refresh_token',
@@ -132,6 +145,7 @@ export class MicrosoftOAuth {
 
   forget(accountId: string): void {
     this.tokens.delete(accountId);
+    this.refreshing.delete(accountId);
   }
 
   private async requestToken(params: Record<string, string>): Promise<TokenResponse> {
