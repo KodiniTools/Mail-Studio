@@ -96,6 +96,27 @@ describe('SMTP-Versand', () => {
     expect(parsed.attachments[0]?.content.toString()).toBe('Inhalt');
   });
 
+  it('sendet gestaltete Mail mit Text- und HTML-Fassung und eingebettetem Logo', async () => {
+    const logo = Buffer.from('iVBORw0KGgo=', 'base64');
+    const built = await buildMail(account, {
+      to: ['kunde@example.org'],
+      cc: [],
+      bcc: [],
+      subject: 'Offerte',
+      text: 'Ihre Offerte',
+      html: '<p>Ihre Offerte</p><img src="cid:brand-logo@mail-studio">',
+      inlineImages: [{ cid: 'brand-logo@mail-studio', contentType: 'image/png', content: logo }],
+      attachments: [],
+    });
+    await sendBuiltMail(account, { user: 'ich@example.com', pass: 'pw' }, built, true);
+    const parsed = await simpleParser(received.at(-1)!.raw, { keepCidLinks: true });
+    expect(parsed.text?.trim()).toBe('Ihre Offerte');
+    expect(parsed.html).toContain('cid:brand-logo@mail-studio');
+    const img = parsed.attachments.find((a) => a.cid === 'brand-logo@mail-studio');
+    expect(img?.contentType).toBe('image/png');
+    expect(img?.related).toBe(true);
+  });
+
   it('ohne TLS wird im Normalbetrieb nicht gesendet', async () => {
     const built = await buildMail(account, {
       to: ['x@example.org'],

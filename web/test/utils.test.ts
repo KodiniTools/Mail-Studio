@@ -6,6 +6,7 @@ import {
   formatSize,
   forwardDraft,
   mailFrameDocument,
+  openPlaceholders,
   parseAddressList,
   prefixSubject,
   previewKind,
@@ -137,5 +138,10 @@ describe('Anzeige', () => {
     expect(formatSize(5 * 1024 * 1024)).toBe('5,0 MB');
     expect(folderLabel({ path: 'INBOX', name: 'INBOX', specialUse: '\\Inbox' })).toBe('Posteingang');
     expect(folderLabel({ path: 'Kunden/2026', name: '2026', specialUse: null })).toBe('2026');
+  });
+
+  it('findet offene Platzhalter aus Vorlagen', () => {
+    expect(openPlaceholders('Guten Tag {{Name}}, Betrag {{ Betrag 1 }} und {{Name}}')).toEqual(['Name', 'Betrag 1']);
+    expect(openPlaceholders('Keine Platzhalter, nur {einfache} Klammern')).toEqual([]);
   });
 });

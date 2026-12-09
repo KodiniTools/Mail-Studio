@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { decrypt, encrypt } from './crypto.js';
+import type { MailDesign } from './mail/branded.js';
 
 export type Provider = 'gmail' | 'microsoft' | 'imap';
 
@@ -19,6 +20,8 @@ export interface StoredAccount {
   email: string;
   fromName: string;
   signature: string;
+  /** Gestaltung fuer HTML-Mails; fehlt bei aelteren Konten. */
+  design?: MailDesign;
   provider: Provider;
   user: string;
   imap: ServerEndpoint;

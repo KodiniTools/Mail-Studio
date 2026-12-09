@@ -6,12 +6,26 @@ export interface ServerEndpoint {
   secure: boolean;
 }
 
+/** Gestaltung ausgehender HTML-Mails, pro Konto. Farben als #rrggbb. */
+export interface MailDesign {
+  brandName: string;
+  /** data:-URL (PNG, JPEG, GIF) oder leer. */
+  logo: string;
+  headerBg: string;
+  headerText: string;
+  accent: string;
+  text: string;
+  background: string;
+}
+
 export interface Account {
   id: string;
   label: string;
   email: string;
   fromName: string;
   signature: string;
+  /** null = Standard-Design. */
+  design: MailDesign | null;
   provider: Provider;
   user: string;
   imap: ServerEndpoint;
@@ -128,6 +142,8 @@ export interface ComposeDraft {
   /** Anhaenge der Ursprungsmail, die beim Weiterleiten mitgehen koennen. */
   originalAttachments: string[];
   forwardAttachments: boolean;
+  /** Zusaetzlich gestaltete HTML-Fassung mit dem Design des Kontos senden. */
+  styled: boolean;
 }
 
 export interface SendResponse {

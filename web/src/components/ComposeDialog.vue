@@ -1,11 +1,24 @@
 <script setup lang="ts">
-import { Languages, LoaderCircle, MessageSquareReply, Paperclip, Send, Sparkles, Square, X } from 'lucide-vue-next';
-import { computed, onBeforeUnmount, reactive, ref } from 'vue';
+import {
+  Eye,
+  EyeOff,
+  Languages,
+  LoaderCircle,
+  MessageSquareReply,
+  Paperclip,
+  Send,
+  Sparkles,
+  Square,
+  X,
+} from 'lucide-vue-next';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { api, ApiError } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useMailStore } from '@/stores/mail';
 import type { AiAction, ComposeDraft } from '@/types';
-import { finalText, formatSize, parseAddressList } from '@/utils';
+import { TEMPLATES } from '@/templates';
+import { finalText, formatSize, openPlaceholders, parseAddressList } from '@/utils';
+import MailFrame from './MailFrame.vue';
 
 const props = defineProps<{ draft: ComposeDraft }>();
 const emit = defineEmits<{ close: []; sent: [warning: string | null] }>();
@@ -36,7 +49,54 @@ const sender = computed(() => accounts.value.find((a) => a.id === form.accountId
 const totalSize = computed(() => files.value.reduce((sum, f) => sum + f.size, 0));
 const dirty = computed(() => JSON.stringify(form) !== initial || files.value.length > 0);
 
-onBeforeUnmount(() => aiController?.abort());
+onBeforeUnmount(() => {
+  aiController?.abort();
+  previewController?.abort();
+  clearTimeout(previewTimer);
+});
+
+// Vorlagen und gestaltete Fassung
+const templateId = ref('');
+const showPreview = ref(false);
+const previewHtml = ref('');
+const previewError = ref<string | null>(null);
+let previewController: AbortController | null = null;
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Vorlage einsetzen; die Signatur (ab "-- ") bleibt erhalten. */
+function applyTemplate(): void {
+  const tpl = TEMPLATES.find((t) => t.id === templateId.value);
+  if (!tpl) return;
+  const sigAt = form.text.lastIndexOf('\n-- \n');
+  const signature = sigAt >= 0 ? form.text.slice(sigAt) : '';
+  form.text = `${tpl.body}${signature}`;
+  if (!form.subject.trim()) form.subject = tpl.subject;
+  form.styled = true;
+  templateId.value = '';
+}
+
+async function loadPreview(): Promise<void> {
+  previewController?.abort();
+  const ctl = (previewController = new AbortController());
+  try {
+    const res = await api.preview(form.accountId, { body: form.text, quoted: form.quoted }, ctl.signal);
+    if (!ctl.signal.aborted) {
+      previewHtml.value = res.html;
+      previewError.value = null;
+    }
+  } catch (err) {
+    if (!ctl.signal.aborted) previewError.value = err instanceof ApiError ? err.message : 'Vorschau nicht verfügbar.';
+  }
+}
+
+watch(
+  () => [showPreview.value && form.styled, form.text, form.quoted, form.accountId] as const,
+  ([active]) => {
+    clearTimeout(previewTimer);
+    if (active) previewTimer = setTimeout(() => void loadPreview(), 400);
+  },
+  { immediate: true },
+);
 
 function addFiles(event: Event): void {
   const input = event.target as HTMLInputElement;
@@ -126,6 +186,11 @@ async function send(): Promise<void> {
     error.value = 'Bitte mindestens einen Empfänger angeben.';
     return;
   }
+  const open = openPlaceholders(`${form.subject}\n${form.text}`);
+  if (open.length) {
+    error.value = `Bitte zuerst die Platzhalter ersetzen: ${open.map((p) => `{{${p}}}`).join(', ')}`;
+    return;
+  }
   if (!form.subject.trim() && !confirmNoSubject.value) {
     confirmNoSubject.value = true;
     error.value = 'Der Betreff ist leer. Zum Senden ohne Betreff erneut auf „Senden“ klicken.';
@@ -144,6 +209,7 @@ async function send(): Promise<void> {
         text: finalText(form),
         original: form.original,
         forwardAttachments: form.mode === 'forward' && form.forwardAttachments,
+        ...(form.styled ? { styled: { body: form.text, quoted: form.quoted } } : {}),
       },
       files.value,
     );
@@ -209,6 +275,40 @@ const title = computed(() =>
 
           <label class="text-[13.5px] text-muted-foreground" for="c-subject">Betreff</label>
           <input id="c-subject" v-model="form.subject" class="field" type="text" maxlength="300" />
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            v-model="templateId"
+            class="field !h-9 !w-auto"
+            aria-label="Vorlage einsetzen"
+            @change="applyTemplate"
+          >
+            <option value="">Vorlage einsetzen …</option>
+            <option v-for="t in TEMPLATES" :key="t.id" :value="t.id">{{ t.label }}</option>
+          </select>
+          <label class="flex items-center gap-2 text-[14px]">
+            <input v-model="form.styled" type="checkbox" class="accent-[hsl(var(--primary))]" />
+            Gestaltet senden (Design des Kontos)
+          </label>
+          <button
+            v-if="form.styled"
+            type="button"
+            class="btn btn-sm ml-auto"
+            :aria-pressed="showPreview"
+            @click="showPreview = !showPreview"
+          >
+            <component :is="showPreview ? EyeOff : Eye" :size="15" :stroke-width="1.8" />
+            {{ showPreview ? 'Vorschau schließen' : 'Vorschau' }}
+          </button>
+        </div>
+        <p v-if="form.styled" class="text-[12.5px] text-muted-foreground">
+          Gestaltung im Text: <code># Titel</code>, <code>- Punkt</code>, <code>Bezeichnung: Wert</code> (Infobox),
+          <code>[Knopftext](https://…)</code>. Empfänger ohne HTML bekommen die Textfassung.
+        </p>
+        <div v-if="form.styled && showPreview" class="h-[460px] overflow-hidden rounded-xl border border-border">
+          <p v-if="previewError" class="notice notice-error m-3" role="alert">{{ previewError }}</p>
+          <MailFrame v-else-if="previewHtml" :html="previewHtml" :allow-remote-images="false" />
         </div>
 
         <textarea

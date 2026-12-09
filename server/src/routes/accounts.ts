@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../app.js';
 import { describeMailError, HttpError } from '../errors.js';
+import { HEX_COLOR, LOGO_DATA_URL } from '../mail/branded.js';
 import { testImapLogin } from '../mail/imap.js';
 import { PRESETS } from '../mail/providers.js';
 import { verifySmtp } from '../mail/smtp.js';
@@ -35,10 +36,27 @@ const createSchema = z
     message: 'Fuer eigene Postfaecher werden IMAP- und SMTP-Server benoetigt.',
   });
 
+const color = z.string().regex(HEX_COLOR, 'Farbe als #rrggbb angeben');
+
+/** Logo hoechstens ca. 150 KB, damit Mails klein bleiben. */
+export const designSchema = z.object({
+  brandName: z.string().trim().max(60),
+  logo: z
+    .string()
+    .max(200_000, 'Das Logo ist zu gross (hoechstens 150 KB).')
+    .refine((v) => v === '' || LOGO_DATA_URL.test(v), 'Logo muss ein PNG-, JPEG- oder GIF-Bild sein.'),
+  headerBg: color,
+  headerText: color,
+  accent: color,
+  text: color,
+  background: color,
+});
+
 const patchSchema = z.object({
   label: z.string().trim().min(1).max(60).optional(),
   fromName: z.string().trim().max(100).optional(),
   signature: z.string().max(2000).optional(),
+  design: designSchema.nullable().optional(),
   password: z.string().min(1).max(500).optional(),
 });
 
@@ -49,6 +67,7 @@ export function publicAccount(a: StoredAccount) {
     email: a.email,
     fromName: a.fromName,
     signature: a.signature,
+    design: a.design ?? null,
     provider: a.provider,
     user: a.user,
     imap: a.imap,
@@ -118,6 +137,8 @@ export function accountRoutes(ctx: AppContext): Router {
       fromName: body.fromName ?? account.fromName,
       signature: body.signature ?? account.signature,
     };
+    if (body.design === null) delete next.design;
+    else if (body.design) next.design = body.design;
     if (body.password !== undefined) {
       if (account.provider === 'microsoft') {
         throw new HttpError(400, 'Microsoft-Konten haben kein Passwort. Bitte neu verbinden.');
