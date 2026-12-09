@@ -1,0 +1,265 @@
+<script setup lang="ts">
+import { Languages, LoaderCircle, MessageSquareReply, Paperclip, Send, Sparkles, Square, X } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, reactive, ref } from 'vue';
+import { api, ApiError } from '@/api';
+import { useAuthStore } from '@/stores/auth';
+import { useMailStore } from '@/stores/mail';
+import type { AiAction, ComposeDraft } from '@/types';
+import { finalText, formatSize, parseAddressList } from '@/utils';
+
+const props = defineProps<{ draft: ComposeDraft }>();
+const emit = defineEmits<{ close: []; sent: [warning: string | null] }>();
+
+const mail = useMailStore();
+const auth = useAuthStore();
+
+const MAX_TOTAL = 25 * 1024 * 1024;
+const MAX_FILE = 20 * 1024 * 1024;
+
+// Arbeitskopie: Abbrechen laesst den uebergebenen Entwurf unveraendert.
+const form = reactive<ComposeDraft>({ ...props.draft });
+const initial = JSON.stringify(props.draft);
+const files = ref<File[]>([]);
+const showCc = ref(Boolean(form.cc || form.bcc));
+const sending = ref(false);
+const error = ref<string | null>(null);
+const confirmClose = ref(false);
+
+const aiInstruction = ref('');
+const aiLanguage = ref('Englisch');
+const aiBusy = ref<AiAction | null>(null);
+const previousText = ref<string | null>(null);
+let aiController: AbortController | null = null;
+
+const accounts = computed(() => mail.accounts);
+const sender = computed(() => accounts.value.find((a) => a.id === form.accountId) ?? null);
+const totalSize = computed(() => files.value.reduce((sum, f) => sum + f.size, 0));
+const dirty = computed(() => JSON.stringify(form) !== initial || files.value.length > 0);
+
+onBeforeUnmount(() => aiController?.abort());
+
+function addFiles(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const picked = Array.from(input.files ?? []);
+  input.value = '';
+  const tooBig = picked.find((f) => f.size > MAX_FILE);
+  if (tooBig) {
+    error.value = `"${tooBig.name}" ist größer als 20 MB.`;
+    return;
+  }
+  if (files.value.length + picked.length > 10) {
+    error.value = 'Höchstens 10 Dateien pro E-Mail.';
+    return;
+  }
+  if (totalSize.value + picked.reduce((s, f) => s + f.size, 0) > MAX_TOTAL) {
+    error.value = 'Die Anhänge sind zusammen größer als 25 MB.';
+    return;
+  }
+  error.value = null;
+  files.value = [...files.value, ...picked];
+}
+
+function removeFile(index: number): void {
+  files.value = files.value.filter((_, i) => i !== index);
+}
+
+function requestClose(): void {
+  if (sending.value) return;
+  if (dirty.value && !confirmClose.value) {
+    confirmClose.value = true;
+    return;
+  }
+  emit('close');
+}
+
+async function runAi(action: AiAction): Promise<void> {
+  aiController?.abort();
+  const ctl = (aiController = new AbortController());
+  aiBusy.value = action;
+  error.value = null;
+  try {
+    const res = await api.ai(
+      {
+        action,
+        accountId: form.accountId,
+        source: form.original,
+        draft: form.text.trim() || undefined,
+        instruction: aiInstruction.value.trim() || undefined,
+        language: action === 'translate' ? aiLanguage.value : undefined,
+      },
+      ctl.signal,
+    );
+    if (ctl.signal.aborted) return;
+    previousText.value = form.text;
+    form.text = res.text;
+  } catch (err) {
+    if (!ctl.signal.aborted) error.value = err instanceof ApiError ? err.message : 'Anfrage an Claude fehlgeschlagen.';
+  } finally {
+    if (aiController === ctl) aiBusy.value = null;
+  }
+}
+
+function cancelAi(): void {
+  aiController?.abort();
+  aiBusy.value = null;
+}
+
+function undoAi(): void {
+  if (previousText.value !== null) {
+    form.text = previousText.value;
+    previousText.value = null;
+  }
+}
+
+async function send(): Promise<void> {
+  if (sending.value) return;
+  error.value = null;
+  const to = parseAddressList(form.to);
+  const cc = parseAddressList(form.cc);
+  const bcc = parseAddressList(form.bcc);
+  const invalid = [...to.invalid, ...cc.invalid, ...bcc.invalid];
+  if (invalid.length) {
+    error.value = `Ungültige Adresse: ${invalid.join(', ')}`;
+    return;
+  }
+  if (to.valid.length + cc.valid.length + bcc.valid.length === 0) {
+    error.value = 'Bitte mindestens einen Empfänger angeben.';
+    return;
+  }
+  if (!form.subject.trim() && !confirmNoSubject.value) {
+    confirmNoSubject.value = true;
+    error.value = 'Der Betreff ist leer. Zum Senden ohne Betreff erneut auf „Senden“ klicken.';
+    return;
+  }
+  sending.value = true;
+  try {
+    const res = await api.send(
+      form.accountId,
+      {
+        mode: form.mode,
+        to: to.valid,
+        cc: cc.valid,
+        bcc: bcc.valid,
+        subject: form.subject.trim(),
+        text: finalText(form),
+        original: form.original,
+        forwardAttachments: form.mode === 'forward' && form.forwardAttachments,
+      },
+      files.value,
+    );
+    emit('sent', res.warning);
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : 'Senden fehlgeschlagen.';
+  } finally {
+    sending.value = false;
+  }
+}
+
+const confirmNoSubject = ref(false);
+const title = computed(() => (form.mode === 'reply' ? 'Antwort' : form.mode === 'forward' ? 'Weiterleitung' : 'Neue E-Mail'));
+</script>
+
+<template>
+  <div class="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 p-0 sm:p-6" role="dialog" aria-modal="true" :aria-label="title">
+    <form class="card flex min-h-0 w-full max-w-[900px] flex-col overflow-hidden !rounded-none sm:!rounded-2xl" style="box-shadow: var(--menu-shadow)" @submit.prevent="send">
+      <div class="flex items-center gap-3 border-b border-border px-5 py-3">
+        <h2 class="flex-1 text-[19px]">{{ title }}</h2>
+        <button type="button" class="btn btn-ghost btn-icon" aria-label="Schließen" @click="requestClose"><X :size="19" /></button>
+      </div>
+
+      <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+        <div class="grid grid-cols-[76px_1fr] items-center gap-x-3 gap-y-2">
+          <label class="text-[13.5px] text-muted-foreground" for="c-from">Von</label>
+          <select id="c-from" v-model="form.accountId" class="field" :disabled="form.mode !== 'new'">
+            <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.label }} ({{ a.email }})</option>
+          </select>
+
+          <label class="text-[13.5px] text-muted-foreground" for="c-to">An</label>
+          <div class="flex gap-2">
+            <input id="c-to" v-model="form.to" class="field" type="text" autocomplete="off" placeholder="name@beispiel.ch, weitere@beispiel.ch" />
+            <button v-if="!showCc" type="button" class="btn btn-sm self-center" @click="showCc = true">Kopie</button>
+          </div>
+
+          <template v-if="showCc">
+            <label class="text-[13.5px] text-muted-foreground" for="c-cc">Kopie</label>
+            <input id="c-cc" v-model="form.cc" class="field" type="text" autocomplete="off" />
+            <label class="text-[13.5px] text-muted-foreground" for="c-bcc">Blindkopie</label>
+            <input id="c-bcc" v-model="form.bcc" class="field" type="text" autocomplete="off" />
+          </template>
+
+          <label class="text-[13.5px] text-muted-foreground" for="c-subject">Betreff</label>
+          <input id="c-subject" v-model="form.subject" class="field" type="text" maxlength="300" />
+        </div>
+
+        <textarea v-model="form.text" class="field min-h-[220px]" rows="10" aria-label="Nachricht" placeholder="Ihre Nachricht" />
+
+        <div v-if="auth.features.ai" class="rounded-xl border border-border bg-secondary p-3">
+          <div class="mb-2 flex items-center gap-2 text-[13.5px] text-muted-foreground">
+            <Sparkles :size="15" :stroke-width="1.8" class="text-link" /> Claude bearbeitet nur Ihren Text oben, nicht das Zitat.
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input v-model="aiInstruction" class="field !h-9 min-w-[200px] flex-1" type="text" placeholder="Vorgabe, z. B. kürzer und förmlicher" aria-label="Vorgabe für Claude" />
+            <button v-if="form.original && form.mode === 'reply'" type="button" class="btn btn-sm" :disabled="aiBusy !== null" @click="runAi('reply')">
+              <MessageSquareReply :size="15" :stroke-width="1.8" /> Antwort entwerfen
+            </button>
+            <button type="button" class="btn btn-sm" :disabled="aiBusy !== null || !form.text.trim()" @click="runAi('rewrite')">
+              <Sparkles :size="15" :stroke-width="1.8" /> Überarbeiten
+            </button>
+            <select v-model="aiLanguage" class="field !h-9 !w-auto" aria-label="Zielsprache">
+              <option>Englisch</option>
+              <option>Deutsch</option>
+              <option>Kroatisch</option>
+              <option>Französisch</option>
+              <option>Italienisch</option>
+            </select>
+            <button type="button" class="btn btn-sm" :disabled="aiBusy !== null || !form.text.trim()" @click="runAi('translate')">
+              <Languages :size="15" :stroke-width="1.8" /> Übersetzen
+            </button>
+          </div>
+          <div v-if="aiBusy" class="mt-2 flex items-center gap-2 text-[13.5px]" aria-live="polite">
+            <LoaderCircle :size="15" class="spin" /> Claude arbeitet
+            <button type="button" class="btn btn-sm" @click="cancelAi"><Square :size="12" /> Abbrechen</button>
+          </div>
+          <button v-else-if="previousText !== null" type="button" class="btn btn-sm mt-2" @click="undoAi">Änderung von Claude zurücknehmen</button>
+        </div>
+
+        <details v-if="form.quoted" class="rounded-xl border border-border">
+          <summary class="cursor-pointer px-4 py-2 text-[13.5px] text-muted-foreground">Zitierter Text (wird unten angehängt)</summary>
+          <textarea v-model="form.quoted" class="field !rounded-t-none !border-0 !border-t" rows="8" aria-label="Zitierter Text" />
+        </details>
+
+        <label v-if="form.mode === 'forward' && form.originalAttachments.length" class="flex items-start gap-2 text-[14px]">
+          <input v-model="form.forwardAttachments" type="checkbox" class="mt-1 accent-[hsl(var(--primary))]" />
+          <span>Anhänge der Ursprungsmail mitsenden: {{ form.originalAttachments.join(', ') }}</span>
+        </label>
+
+        <ul v-if="files.length" class="flex flex-wrap gap-2" aria-label="Eigene Anhänge">
+          <li v-for="(f, i) in files" :key="`${f.name}-${i}`" class="chip !h-8">
+            <Paperclip :size="13" :stroke-width="1.8" /> {{ f.name }} · {{ formatSize(f.size) }}
+            <button type="button" :aria-label="`${f.name} entfernen`" @click="removeFile(i)"><X :size="14" /></button>
+          </li>
+        </ul>
+
+        <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+        <p v-if="confirmClose" class="notice" role="alert">
+          Der Entwurf wird nicht gespeichert.
+          <button type="button" class="btn btn-sm btn-danger ml-2" @click="emit('close')">Verwerfen</button>
+          <button type="button" class="btn btn-sm ml-1" @click="confirmClose = false">Weiter schreiben</button>
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2 border-t border-border px-5 py-3">
+        <label class="btn cursor-pointer">
+          <Paperclip :size="16" :stroke-width="1.8" class="text-link" /> Datei anhängen
+          <input type="file" multiple class="sr-only" @change="addFiles" />
+        </label>
+        <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{{ sender ? `Versand über ${sender.email}` : '' }}</span>
+        <button type="submit" class="btn btn-primary" :disabled="sending || aiBusy !== null">
+          <LoaderCircle v-if="sending" :size="17" class="spin" />
+          <Send v-else :size="17" :stroke-width="1.8" />
+          {{ sending ? 'Wird gesendet' : 'Senden' }}
+        </button>
+      </div>
+    </form>
+  </div>
+</template>

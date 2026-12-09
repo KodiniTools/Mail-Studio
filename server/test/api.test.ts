@@ -1,0 +1,124 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PASSWORD, startTestApp, type TestApp } from './helpers.js';
+
+let app: TestApp;
+
+beforeAll(async () => {
+  app = await startTestApp();
+});
+afterAll(async () => {
+  await app.close();
+});
+
+describe('API: Anmeldung und Schutz', () => {
+  it('ohne Sitzung gibt es keine Daten', async () => {
+    expect((await app.request('/api/accounts')).status).toBe(401);
+    expect((await app.request('/api/ai/process', { method: 'POST', json: {} })).status).toBe(401);
+    const me = await (await app.request('/api/auth/me')).json();
+    expect(me).toMatchObject({ authenticated: false, setupDone: true });
+  });
+
+  it('setzt Sicherheits-Header', async () => {
+    const res = await app.request('/api/health');
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('lehnt schreibende Anfragen ohne eigenen Header oder von fremder Herkunft ab', async () => {
+    const noHeader = await fetch(`${app.url}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(noHeader.status).toBe(403);
+    const foreign = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { origin: 'https://boese.example' },
+      json: { password: PASSWORD, code: app.nextCode() },
+    });
+    expect(foreign.status).toBe(403);
+  });
+
+  it('falsches Passwort oder falscher Code: gleiche Antwort', async () => {
+    const a = await app.request('/api/auth/login', { method: 'POST', json: { password: 'falsch', code: app.nextCode() } });
+    const b = await app.request('/api/auth/login', { method: 'POST', json: { password: PASSWORD, code: '000000' } });
+    expect(a.status).toBe(401);
+    expect(b.status).toBe(401);
+    expect(await a.json()).toEqual(await b.json());
+  });
+
+  it('Login, Zugriff, einmaliger Code, Logout macht die Sitzung ungueltig', async () => {
+    const code = app.nextCode();
+    const res = await app.request('/api/auth/login', { method: 'POST', json: { password: PASSWORD, code } });
+    expect(res.status).toBe(200);
+    const setCookie = res.headers.get('set-cookie')!;
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/SameSite=Strict/i);
+    const cookie = setCookie.split(';')[0]!;
+
+    const replay = await app.request('/api/auth/login', { method: 'POST', json: { password: PASSWORD, code } });
+    expect(replay.status).toBe(401);
+
+    const list = await app.request('/api/accounts', { cookie });
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual({ accounts: [] });
+
+    expect((await app.request('/api/auth/logout', { method: 'POST', cookie })).status).toBe(200);
+    expect((await app.request('/api/accounts', { cookie })).status).toBe(401);
+  });
+
+  it('sperrt nach zu vielen Fehlversuchen', async () => {
+    const fresh = await startTestApp();
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        await fresh.request('/api/auth/login', { method: 'POST', json: { password: 'falsch', code: '000000' } });
+      }
+      const res = await fresh.request('/api/auth/login', {
+        method: 'POST',
+        json: { password: PASSWORD, code: fresh.nextCode() },
+      });
+      expect(res.status).toBe(429);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  it('validiert Eingaben und kennt unbekannte Konten', async () => {
+    const cookie = await app.login();
+    const bad = await app.request('/api/accounts', { method: 'POST', cookie, json: { provider: 'imap', label: 'x', email: 'keine-mail', password: 'p' } });
+    expect(bad.status).toBe(400);
+    const noServers = await app.request('/api/accounts', { method: 'POST', cookie, json: { provider: 'imap', label: 'x', email: 'a@b.ch', password: 'p' } });
+    expect(noServers.status).toBe(400);
+    expect((await app.request('/api/accounts/gibt-es-nicht/folders', { cookie })).status).toBe(404);
+    expect((await app.request('/api/unbekannt', { cookie })).status).toBe(404);
+    const start = await app.request('/api/oauth/microsoft/start', { cookie });
+    expect(start.status).toBe(400);
+  });
+
+  it('legt Zugangsdaten nur verschluesselt ab', async () => {
+    app.ctx.store.saveAccount({
+      id: 'acc-1',
+      label: 'Test',
+      email: 'a@b.ch',
+      fromName: '',
+      signature: '',
+      provider: 'imap',
+      user: 'a@b.ch',
+      imap: { host: 'imap.b.ch', port: 993, secure: true },
+      smtp: { host: 'smtp.b.ch', port: 465, secure: true },
+      secretEnc: app.ctx.store.encryptSecret({ type: 'password', pass: 'SuperGeheim123' }),
+      createdAt: new Date().toISOString(),
+    });
+    const onDisk = fs.readFileSync(path.join(app.config.dataDir, 'store.json'), 'utf8');
+    expect(onDisk).not.toContain('SuperGeheim123');
+    expect(onDisk).not.toContain(app.totpSecret);
+    const cookie = await app.login();
+    const body = JSON.stringify(await (await app.request('/api/accounts', { cookie })).json());
+    expect(body).toContain('a@b.ch');
+    expect(body).not.toMatch(/secretEnc|SuperGeheim123/);
+    expect(app.ctx.store.readSecret(app.ctx.store.getAccount('acc-1')!)).toEqual({ type: 'password', pass: 'SuperGeheim123' });
+  });
+});

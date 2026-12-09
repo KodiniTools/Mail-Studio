@@ -1,0 +1,151 @@
+# Mail-Studio
+
+Privater Web-Mailclient für den eigenen VPS: mehrere Postfächer verbinden, E-Mails samt Anhängen in der App öffnen, mit Claude zusammenfassen, beantworten, überarbeiten oder übersetzen und anschließend selbst senden.
+
+- **Frontend:** Vue 3 (`<script setup>`), TypeScript strict, Pinia, Vue Router, Tailwind 4, Vite
+- **Backend:** Node.js (ab 20), Express 5, TypeScript, `imapflow`, `nodemailer`, `mailparser`, `@anthropic-ai/sdk`
+- **Betrieb:** ein Node-Prozess unter PM2 liefert API und Frontend aus, Nginx davor (TLS)
+
+## Was die App macht
+
+| Bereich | Verhalten |
+|---|---|
+| Konten | Beliebig viele Postfächer: Gmail (App-Passwort), Outlook / Microsoft 365 (Anmeldung bei Microsoft, OAuth 2), eigene Domain über IMAP/SMTP (z. B. Hostinger) |
+| Lesen | Live per IMAP aus dem Postfach. Auf dem VPS liegt keine Mail-Datenbank; geöffnete Mails bleiben höchstens 5 Minuten im Arbeitsspeicher |
+| Anhänge | PDF, Bilder und Textdateien öffnen direkt in der App, alles andere als Download |
+| Claude | Zusammenfassen, Antwort entwerfen, überarbeiten, übersetzen, Anhänge auswerten (PDF, Bilder, Text). Claude sendet nie selbst |
+| Senden | Neu, Antworten, Allen antworten, Weiterleiten (mit Original-Anhängen), eigene Anhänge bis 25 MB |
+| Zugang | Passwort + 6-stelliger Code (TOTP), Sitzung als HttpOnly-Cookie |
+
+## Annahmen
+
+1. Die App läuft unter einer **eigenen Subdomain** (`mail.kodinitools.com`), nicht als Unterordner von kodinitools.com. Grund: eigener Origin, getrennt von den öffentlichen Tools. Die App läuft technisch auch unter einem Unterpfad (relative Pfade, Hash-Routing), empfohlen ist es nicht.
+2. Ein einziger Benutzer. Keine Benutzerverwaltung.
+3. Oberfläche nur auf Deutsch (private App). Design nach dem KodiniTools-System, Dunkel als Standard.
+4. E-Mails werden als reiner Text geschrieben. Empfangene HTML-Mails werden vollständig dargestellt.
+
+## Lokal starten
+
+```bash
+npm run install:all
+
+# Backend: legt server/.env mit Zufallsschlüsseln an, setzt Passwort und 2FA
+cd server
+npm run build
+npm run setup            # bei der Adresse http://localhost:5173 eingeben
+npm run dev              # API auf http://127.0.0.1:3090
+
+# Frontend (zweites Terminal)
+cd web
+npm run dev              # http://localhost:5173, leitet /api an das Backend weiter
+```
+
+Die Schrift `Supreme-Regular.woff2` gehört nach `web/public/fonts/`. Ohne die Datei nutzt die App Arial.
+
+## Auf dem VPS einrichten (einmalig)
+
+```bash
+# 1. DNS: A-Record mail.kodinitools.com -> IP des VPS
+
+# 2. Von Windows aus den Code hochladen (legt /var/www/mail-studio an)
+#    PowerShell im Projektordner:
+#    .\deploy\deploy.ps1 -Server root@DEINE-IP
+
+# 3. Auf dem Server: .env erzeugen, Passwort und 2FA setzen
+cd /var/www/mail-studio/server
+npm run setup
+#    Der QR-Code erscheint im Terminal: mit einer Authenticator-App scannen.
+
+# 4. Claude-Schlüssel eintragen (ohne die Datei von Hand zu bearbeiten)
+sed -i 's|^ANTHROPIC_API_KEY=.*|ANTHROPIC_API_KEY=sk-ant-DEIN-SCHLUESSEL|' .env
+
+# 5. Starten
+pm2 start ../deploy/ecosystem.config.cjs && pm2 save
+
+# 6. Nginx (Dateien aus deploy/ per scp nach /tmp kopiert)
+cp /tmp/nginx-mail-studio-proxy.conf /etc/nginx/snippets/mail-studio-proxy.conf
+cp /tmp/nginx-mail-studio.conf /etc/nginx/sites-available/mail-studio
+ln -s /etc/nginx/sites-available/mail-studio /etc/nginx/sites-enabled/mail-studio
+echo 'limit_req_zone $binary_remote_addr zone=mailstudio_login:10m rate=10r/m;' > /etc/nginx/conf.d/mail-studio-limit.conf
+certbot certonly --nginx -d mail.kodinitools.com
+nginx -t && systemctl reload nginx
+```
+
+Spätere Updates: nur noch `.\deploy\deploy.ps1 -Server root@DEINE-IP`. Die `.env` und `server/data/` auf dem Server bleiben dabei unberührt.
+
+Falls auf dem VPS Traefik statt Nginx die Ports 80/443 hält: dort eine Route für `mail.kodinitools.com` auf `http://127.0.0.1:3090` anlegen. Der Node-Prozess braucht nur `X-Forwarded-For` und `X-Forwarded-Proto`.
+
+## Postfächer verbinden
+
+**Gmail:** Im Google-Konto die Bestätigung in zwei Schritten einschalten, dann unter `myaccount.google.com/apppasswords` ein App-Passwort erzeugen und in der App eintragen. Bei Google-Workspace-Konten kann der Administrator App-Passwörter gesperrt haben.
+
+**Eigene Domain / Hostinger:** In der App „Eigenes Postfach“ wählen. Der Knopf „Hostinger-Werte einsetzen“ trägt `imap.hostinger.com:993` und `smtp.hostinger.com:465` ein.
+
+**Outlook / Microsoft 365:** Microsoft lässt für IMAP und SMTP kein Passwort mehr zu. Einmalig eine App-Registrierung anlegen:
+
+1. `entra.microsoft.com` → App-Registrierungen → Neue Registrierung
+2. Unterstützte Kontotypen: „Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten“
+3. Umleitungs-URI (Typ **Web**): `https://mail.kodinitools.com/api/oauth/microsoft/callback`
+4. API-Berechtigungen → Microsoft Graph → Delegiert: `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`, `openid`, `email`, `profile`
+5. Zertifikate & Geheimnisse → Neuer geheimer Clientschlüssel
+6. Auf dem Server eintragen und neu starten:
+
+```bash
+cd /var/www/mail-studio/server
+sed -i 's|^MS_CLIENT_ID=.*|MS_CLIENT_ID=ANWENDUNGS-ID|; s|^MS_CLIENT_SECRET=.*|MS_CLIENT_SECRET=GEHEIMER-WERT|' .env
+pm2 restart mail-studio --update-env
+```
+
+`MS_TENANT=common` erlaubt Geschäfts- und Privatkonten. Nur Privatkonten: `consumers`.
+
+## Sicherheit
+
+- **Zugangsdaten der Postfächer** liegen AES-256-GCM-verschlüsselt in `server/data/store.json`. Der Schlüssel (`APP_MASTER_KEY`) steht nur in der `.env`. Beide Dateien haben die Rechte `600`. Geht der Schlüssel verloren, müssen alle Konten neu verbunden werden.
+- **Login:** Passwort (scrypt) plus TOTP, jeder Code gilt nur einmal, 5 Fehlversuche sperren die IP für 15 Minuten (zusätzlich Nginx-Limit). Abmelden macht alle Sitzungen ungültig.
+- **CSRF:** Cookie mit `SameSite=Strict`, schreibende Anfragen brauchen einen eigenen Header und den passenden Origin.
+- **Mail-HTML** wird serverseitig bereinigt und im Browser in einem `iframe` mit `sandbox` und eigener Content-Security-Policy gezeigt: keine Skripte, kein Zugriff auf die App. Externe Bilder (Zählpixel) lädt die App erst auf Klick.
+- **Anhänge** liefert der Server immer als Download ohne Typ aus. Die Vorschau erzeugt das Frontend nur für PDF, PNG/JPEG/GIF/WebP und Text. HTML und SVG werden nie gerendert.
+- **Claude:** Mailinhalte gelten im Prompt als Daten, nicht als Anweisungen. Claude hat keine Werkzeuge und kann nichts senden. Anhänge gehen nur an die API, wenn „Anhänge mitschicken“ oder „Anhänge auswerten“ gewählt ist.
+- **Datenschutz:** Was an Claude geschickt wird (Mailtext, gewählte Anhänge), verlässt den VPS Richtung Anthropic-API. Alles andere bleibt zwischen Browser, VPS und Mailanbieter.
+
+## Tests
+
+```bash
+npm test                              # Backend (32) und Frontend (14), ohne Netz
+cd server && npx tsx test/integration.ts   # Durchlauf gegen echtes IMAP/SMTP (lokal)
+```
+
+Der Integrationslauf braucht `pip install pymap` und ein selbstsigniertes Zertifikat:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/imap-key.pem -out /tmp/imap-cert.pem -days 2 -subj "/CN=localhost"
+```
+
+## Aufbau
+
+```
+server/src
+  index.ts, app.ts, context.ts   Start, Express-App, Verdrahtung
+  config.ts, store.ts            .env-Prüfung, verschlüsselte JSON-Ablage
+  crypto.ts, totp.ts, session.ts Verschlüsselung, 2FA, Sitzung, CSRF, Login-Sperre
+  mail/imap.ts                   Verbindungen, Ordner, Listen, Nachrichten, Verschieben
+  mail/smtp.ts                   MIME-Aufbau und Versand
+  mail/sanitize.ts               Bereinigung von Mail-HTML
+  mail/oauthMicrosoft.ts         Microsoft-Anmeldung, Token-Erneuerung
+  ai/claude.ts                   Prompt-Aufbau, Auswahl der Anhänge, API-Aufruf
+  routes/                        auth, accounts, mail, ai, oauth
+  cli/setup.ts                   npm run setup
+web/src
+  api.ts, types.ts, utils.ts     API-Client mit Timeout/Abbruch, Typen, Hilfsfunktionen
+  stores/                        auth, mail (Pinia)
+  views/                         Login, Postfach, Konten
+  components/                    Liste, Leser, Mail-iframe, Anhang-Ansicht, Claude, Verfassen
+deploy/                          Nginx, PM2, deploy.ps1
+```
+
+## Bekannte Grenzen
+
+- Kein Entwurfsspeicher: ein geschlossener Entwurf ist weg (die App fragt vorher nach).
+- Suche nur in Betreff, Absender und Empfänger des gewählten Ordners.
+- Kein gemeinsamer Posteingang über alle Konten, keine Push-Benachrichtigung; Aktualisieren per Knopf.
+- Schreiben nur als Text, keine HTML-Formatierung.

@@ -1,0 +1,2 @@
+Hier die Datei Supreme-Regular.woff2 ablegen (dieselbe wie auf kodinitools.com).
+Fehlt sie, nutzt die App die Ersatzschrift Arial.

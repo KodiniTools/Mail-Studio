@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+server/data/
+*.log
+*.tar.gz
+web/public/fonts/*.woff2

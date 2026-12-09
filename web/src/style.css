@@ -1,0 +1,263 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'Supreme';
+  src: url('/fonts/Supreme-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* KodiniTools-Designsystem (tokens-v2): Dunkel ist Standard. */
+:root,
+[data-theme='dark'] {
+  --background: 219 57% 9%;
+  --foreground: 45 38% 92%;
+  --card: 219 50% 13%;
+  --secondary: 218 46% 17%;
+  --muted: 219 44% 22%;
+  --muted-foreground: 215 20% 71%;
+  --primary: 36 63% 34%;
+  --primary-foreground: 0 0% 100%;
+  --accent: 36 59% 59%;
+  --destructive: 0 80% 68%;
+  --border: 217 42% 23%;
+  --link: 211 87% 69%;
+  --success: 143 54% 59%;
+  --cta-grad: linear-gradient(180deg, #9c6c26 0%, #7a5218 45%, #4a2f0a 100%);
+  --cta-grad-hover: linear-gradient(180deg, #8c5f1f 0%, #6a4614 45%, #402908 100%);
+  --cta-soft: rgba(212, 162, 87, 0.14);
+  --cta-glow: rgba(212, 162, 87, 0.35);
+  --menu-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  --page-bg:
+    radial-gradient(1100px 600px at 12% 6%, rgb(55 114 202 / 20%), transparent 60%),
+    radial-gradient(900px 520px at 88% 8%, rgb(38 167 187 / 16%), transparent 60%),
+    linear-gradient(180deg, #0a1324, #111d33);
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --background: 48 22% 95%;
+  --foreground: 219 49% 15%;
+  --card: 0 0% 100%;
+  --secondary: 45 21% 93%;
+  --muted: 44 19% 89%;
+  --muted-foreground: 220 21% 31%;
+  --primary: 36 63% 34%;
+  --primary-foreground: 0 0% 100%;
+  --accent: 36 53% 55%;
+  --destructive: 0 57% 51%;
+  --border: 44 16% 86%;
+  --link: 211 84% 36%;
+  --success: 146 68% 28%;
+  --cta-soft: rgba(201, 152, 77, 0.16);
+  --cta-glow: rgba(201, 152, 77, 0.35);
+  --menu-shadow: 0 18px 48px rgba(20, 33, 58, 0.12);
+  --page-bg:
+    radial-gradient(1100px 600px at 12% 6%, rgb(55 114 202 / 8%), transparent 60%),
+    radial-gradient(900px 520px at 88% 8%, rgb(38 167 187 / 7%), transparent 60%),
+    linear-gradient(180deg, #f6f5f1, #f0eee8);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-secondary: hsl(var(--secondary));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-destructive: hsl(var(--destructive));
+  --color-border: hsl(var(--border));
+  --color-link: hsl(var(--link));
+  --color-success: hsl(var(--success));
+  --font-sans: 'Supreme', Arial, 'Helvetica Neue', Helvetica, sans-serif;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.5;
+  color: hsl(var(--foreground));
+  background: var(--page-bg);
+  background-color: hsl(var(--background));
+}
+
+/* Eine Schrift, eine Staerke: Hierarchie ueber Groesse, Farbe und Abstand. */
+h1,
+h2,
+h3,
+strong,
+b,
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-weight: 400;
+}
+
+:focus-visible {
+  outline: 2px solid hsl(var(--accent));
+  outline-offset: 2px;
+}
+
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--card));
+    color: hsl(var(--foreground));
+    font-size: 15px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      border-color 0.2s,
+      background-color 0.2s;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: hsl(var(--accent) / 0.6);
+  }
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    border-color: hsl(var(--primary));
+    background-image: var(--cta-grad);
+    color: #fff;
+    box-shadow: 0 8px 28px var(--cta-glow);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-image: var(--cta-grad-hover);
+    border-color: hsl(var(--primary));
+  }
+  .btn-lg {
+    height: 50px;
+    padding: 0 40px;
+    font-size: 17px;
+  }
+  .btn-sm {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+  .btn-ghost {
+    border-color: transparent;
+    background: transparent;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: hsl(var(--muted));
+    border-color: transparent;
+  }
+  .btn-icon {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+  .btn-danger:hover:not(:disabled) {
+    border-color: hsl(var(--destructive));
+    color: hsl(var(--destructive));
+  }
+
+  .field {
+    width: 100%;
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-size: 15px;
+  }
+  textarea.field {
+    height: auto;
+    padding: 12px 14px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+  .field:focus {
+    outline: 2px solid hsl(var(--accent));
+    outline-offset: 1px;
+  }
+  .field::placeholder {
+    color: hsl(var(--muted-foreground) / 0.7);
+  }
+  .label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13.5px;
+    color: hsl(var(--muted-foreground));
+  }
+  .card {
+    border: 1px solid hsl(var(--border));
+    border-radius: 16px;
+    background: hsl(var(--card));
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: hsl(var(--muted));
+    color: hsl(var(--muted-foreground));
+    font-size: 12.5px;
+  }
+  .eyebrow {
+    font-size: 12px;
+    letter-spacing: 3.2px;
+    text-transform: uppercase;
+    color: hsl(var(--muted-foreground));
+  }
+  .notice {
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 14px;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--secondary));
+  }
+  .notice-error {
+    border-color: hsl(var(--destructive) / 0.6);
+    color: hsl(var(--destructive));
+  }
+  .notice-success {
+    border-color: hsl(var(--success) / 0.6);
+    color: hsl(var(--success));
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 2.5s;
+  }
+  * {
+    transition: none !important;
+  }
+}

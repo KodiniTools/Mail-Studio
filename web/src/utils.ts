@@ -1,0 +1,203 @@
+import type { Address, ComposeDraft, MessageDetail } from './types';
+
+const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+
+export function formatAddress(a: Address | null): string {
+  if (!a) return '(unbekannt)';
+  return a.name ? `${a.name} <${a.address}>` : a.address;
+}
+
+export function displayName(a: Address | null): string {
+  if (!a) return '(unbekannt)';
+  return a.name || a.address;
+}
+
+/** "Name <a@b.ch>, c@d.ch; e@f.ch" -> reine Adressen plus Liste der ungueltigen Eintraege. */
+export function parseAddressList(input: string): { valid: string[]; invalid: string[] } {
+  const valid: string[] = [];
+  const invalid: string[] = [];
+  for (const raw of input.split(/[,;\n]/)) {
+    const part = raw.trim();
+    if (!part) continue;
+    const match = /<([^<>]+)>\s*$/.exec(part);
+    const address = (match?.[1] ?? part).trim();
+    if (EMAIL_RE.test(address)) {
+      if (!valid.includes(address.toLowerCase())) valid.push(address.toLowerCase());
+    } else {
+      invalid.push(part);
+    }
+  }
+  return { valid, invalid };
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+}
+
+export function formatListDate(iso: string | null, now: Date = new Date()): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (d.toDateString() === now.toDateString()) {
+    return d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+  }
+  if (d.getFullYear() === now.getFullYear()) {
+    return d.toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit' });
+  }
+  return d.toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: '2-digit' });
+}
+
+export function formatFullDate(iso: string | null): string {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('de-CH', {
+    weekday: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function prefixSubject(subject: string, prefix: 'Re' | 'Fwd'): string {
+  const re = prefix === 'Re' ? /^\s*(re|aw|antw)\s*:/i : /^\s*(fwd?|wg|weitergeleitet)\s*:/i;
+  return re.test(subject) ? subject.trim() : `${prefix}: ${subject.trim()}`;
+}
+
+export function quoteText(text: string): string {
+  return text
+    .replace(/\r\n/g, '\n')
+    .trimEnd()
+    .split('\n')
+    .map((line) => (line.startsWith('>') ? `>${line}` : `> ${line}`))
+    .join('\n');
+}
+
+function signatureBlock(signature: string): string {
+  return signature.trim() ? `\n\n-- \n${signature.trim()}` : '';
+}
+
+export interface ComposeContext {
+  accountId: string;
+  ownEmail: string;
+  signature: string;
+}
+
+export function newDraft(ctx: ComposeContext): ComposeDraft {
+  return {
+    mode: 'new',
+    accountId: ctx.accountId,
+    to: '',
+    cc: '',
+    bcc: '',
+    subject: '',
+    text: signatureBlock(ctx.signature),
+    quoted: '',
+    originalAttachments: [],
+    forwardAttachments: false,
+  };
+}
+
+/** body: optionaler Antworttext (z. B. von Claude), der ueber dem Zitat steht. */
+export function replyDraft(msg: MessageDetail, ctx: ComposeContext, all: boolean, body = ''): ComposeDraft {
+  const own = ctx.ownEmail.toLowerCase();
+  const target = msg.replyTo.length ? msg.replyTo : msg.from ? [msg.from] : [];
+  const to = target.map((a) => a.address);
+  const cc = all
+    ? [...msg.to, ...msg.cc]
+        .map((a) => a.address)
+        .filter((a, i, list) => a.toLowerCase() !== own && !to.includes(a) && list.indexOf(a) === i)
+    : [];
+  const intro = `Am ${formatFullDate(msg.date)} schrieb ${formatAddress(msg.from)}:`;
+  return {
+    mode: 'reply',
+    accountId: ctx.accountId,
+    to: to.join(', '),
+    cc: cc.join(', '),
+    bcc: '',
+    subject: prefixSubject(msg.subject, 'Re'),
+    text: `${body.trim()}${signatureBlock(ctx.signature)}`,
+    quoted: `${intro}\n${quoteText(msg.text)}`,
+    original: { folder: msg.folder, uid: msg.uid },
+    originalAttachments: [],
+    forwardAttachments: false,
+  };
+}
+
+export function forwardDraft(msg: MessageDetail, ctx: ComposeContext): ComposeDraft {
+  const header = [
+    '---------- Weitergeleitete Nachricht ----------',
+    `Von: ${formatAddress(msg.from)}`,
+    `Datum: ${formatFullDate(msg.date)}`,
+    `Betreff: ${msg.subject}`,
+    `An: ${msg.to.map(formatAddress).join(', ')}`,
+  ].join('\n');
+  const attachments = msg.attachments.filter((a) => !a.inline).map((a) => a.filename);
+  return {
+    mode: 'forward',
+    accountId: ctx.accountId,
+    to: '',
+    cc: '',
+    bcc: '',
+    subject: prefixSubject(msg.subject, 'Fwd'),
+    text: signatureBlock(ctx.signature),
+    quoted: `${header}\n\n${msg.text.trimEnd()}`,
+    original: { folder: msg.folder, uid: msg.uid },
+    originalAttachments: attachments,
+    forwardAttachments: attachments.length > 0,
+  };
+}
+
+/** Fertiger Nachrichtentext: eigener Teil, darunter das Zitat. */
+export function finalText(draft: Pick<ComposeDraft, 'text' | 'quoted'>): string {
+  const own = draft.text.trimEnd();
+  const quoted = draft.quoted.trim();
+  return quoted ? `${own}\n\n${quoted}\n` : `${own}\n`;
+}
+
+export const SPECIAL_FOLDER_NAMES: Record<string, string> = {
+  '\\Inbox': 'Posteingang',
+  '\\Sent': 'Gesendet',
+  '\\Drafts': 'Entwürfe',
+  '\\Trash': 'Papierkorb',
+  '\\Junk': 'Spam',
+  '\\Archive': 'Archiv',
+  '\\All': 'Alle Nachrichten',
+  '\\Flagged': 'Markiert',
+};
+
+export function folderLabel(folder: { path: string; name: string; specialUse: string | null }): string {
+  return (folder.specialUse && SPECIAL_FOLDER_NAMES[folder.specialUse]) || folder.name || folder.path;
+}
+
+export type PreviewKind = 'pdf' | 'image' | 'text' | 'none';
+
+const PREVIEW_IMAGES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const PREVIEW_TEXT = ['text/plain', 'text/csv', 'text/markdown', 'application/json', 'text/calendar'];
+
+/**
+ * Nur Typen, die der Browser gefahrlos anzeigen kann.
+ * HTML und SVG bewusst nicht: sie koennten Skripte im Kontext der App ausfuehren.
+ */
+export function previewKind(contentType: string): PreviewKind {
+  const type = contentType.toLowerCase().split(';')[0]!.trim();
+  if (type === 'application/pdf') return 'pdf';
+  if (PREVIEW_IMAGES.includes(type)) return 'image';
+  if (PREVIEW_TEXT.includes(type)) return 'text';
+  return 'none';
+}
+
+/** Vollstaendiges Dokument fuer das sandbox-iframe, mit eigener strenger CSP. */
+export function mailFrameDocument(html: string, allowRemoteImages: boolean): string {
+  const img = allowRemoteImages ? 'data: https: http:' : 'data:';
+  return [
+    '<!doctype html><html><head><meta charset="utf-8">',
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'; font-src data:">`,
+    '<base target="_blank">',
+    '<style>html{background:#fff}body{margin:16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14213a;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}a{color:#0f5aa8}img[data-blocked]{display:inline-block;min-width:24px;min-height:24px;border:1px dashed #b9b4a8;background:#f0eee8}blockquote{margin:0 0 0 8px;padding-left:12px;border-left:3px solid #e2dfd7}</style>',
+    '</head><body>',
+    html,
+    '</body></html>',
+  ].join('');
+}

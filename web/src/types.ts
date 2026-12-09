@@ -1,0 +1,138 @@
+export type Provider = 'gmail' | 'microsoft' | 'imap';
+
+export interface ServerEndpoint {
+  host: string;
+  port: number;
+  secure: boolean;
+}
+
+export interface Account {
+  id: string;
+  label: string;
+  email: string;
+  fromName: string;
+  signature: string;
+  provider: Provider;
+  user: string;
+  imap: ServerEndpoint;
+  smtp: ServerEndpoint;
+  createdAt: string;
+}
+
+export interface Folder {
+  path: string;
+  name: string;
+  specialUse: string | null;
+  selectable: boolean;
+  total: number;
+  unseen: number;
+}
+
+export interface Address {
+  name: string;
+  address: string;
+}
+
+export interface MessageSummary {
+  uid: number;
+  subject: string;
+  from: Address | null;
+  to: Address[];
+  date: string | null;
+  seen: boolean;
+  flagged: boolean;
+  answered: boolean;
+  hasAttachments: boolean;
+  size: number;
+}
+
+export interface MessagePage {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: MessageSummary[];
+}
+
+export interface AttachmentInfo {
+  index: number;
+  filename: string;
+  contentType: string;
+  size: number;
+  inline: boolean;
+}
+
+export interface MessageDetail {
+  uid: number;
+  folder: string;
+  subject: string;
+  from: Address | null;
+  to: Address[];
+  cc: Address[];
+  replyTo: Address[];
+  date: string | null;
+  messageId: string | null;
+  references: string[];
+  html: string | null;
+  blockedImages: number;
+  text: string;
+  seen: boolean;
+  flagged: boolean;
+  answered: boolean;
+  attachments: AttachmentInfo[];
+}
+
+export interface Features {
+  ai: boolean;
+  microsoft: boolean;
+}
+
+export interface MeResponse {
+  authenticated: boolean;
+  setupDone: boolean;
+  features: Features;
+}
+
+export type AiAction = 'summarize' | 'reply' | 'rewrite' | 'translate' | 'attachments';
+
+export interface AiRequest {
+  action: AiAction;
+  accountId: string;
+  source?: { folder: string; uid: number };
+  instruction?: string;
+  draft?: string;
+  language?: string;
+  tone?: string;
+  includeAttachments?: boolean;
+}
+
+export interface AiResponse {
+  text: string;
+  usedAttachments: string[];
+  skippedAttachments: { filename: string; reason: string }[];
+}
+
+export type ComposeMode = 'new' | 'reply' | 'forward';
+
+export interface ComposeDraft {
+  mode: ComposeMode;
+  accountId: string;
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  /** Eigener Text samt Signatur. Nur dieser Teil geht an Claude. */
+  text: string;
+  /** Zitat der Ursprungsmail; wird beim Senden unten angehaengt. */
+  quoted: string;
+  original?: { folder: string; uid: number };
+  /** Anhaenge der Ursprungsmail, die beim Weiterleiten mitgehen koennen. */
+  originalAttachments: string[];
+  forwardAttachments: boolean;
+}
+
+export interface SendResponse {
+  ok: boolean;
+  messageId: string;
+  savedToSent: boolean;
+  warning: string | null;
+}

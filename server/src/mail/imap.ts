@@ -1,0 +1,366 @@
+import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from 'imapflow';
+import { simpleParser, type ParsedMail } from 'mailparser';
+import { HttpError } from '../errors.js';
+import type { ServerEndpoint, StoredAccount } from '../store.js';
+
+export type MailAuth = { user: string; pass: string } | { user: string; accessToken: string };
+
+export interface FolderInfo {
+  path: string;
+  name: string;
+  specialUse: string | null;
+  selectable: boolean;
+  total: number;
+  unseen: number;
+}
+
+export interface AddressInfo {
+  name: string;
+  address: string;
+}
+
+export interface MessageSummary {
+  uid: number;
+  subject: string;
+  from: AddressInfo | null;
+  to: AddressInfo[];
+  date: string | null;
+  seen: boolean;
+  flagged: boolean;
+  answered: boolean;
+  hasAttachments: boolean;
+  size: number;
+}
+
+export interface MessagePage {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: MessageSummary[];
+}
+
+export interface CachedMessage {
+  parsed: ParsedMail;
+  flags: Set<string>;
+  size: number;
+}
+
+const IDLE_CLOSE_MS = 3 * 60 * 1000;
+const MAX_MESSAGE_BYTES = 50 * 1024 * 1024;
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_MAX = 20;
+const SPECIAL_ORDER = ['\\Inbox', '\\Drafts', '\\Sent', '\\Archive', '\\Junk', '\\Trash'];
+
+export interface ImapDeps {
+  resolveAuth: (account: StoredAccount) => Promise<MailAuth>;
+  tlsInsecure: boolean;
+}
+
+function buildClient(endpoint: ServerEndpoint, auth: MailAuth, tlsInsecure: boolean): ImapFlow {
+  return new ImapFlow({
+    host: endpoint.host,
+    port: endpoint.port,
+    secure: endpoint.secure,
+    auth,
+    logger: false,
+    connectionTimeout: 20_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 5 * 60 * 1000,
+    ...(tlsInsecure ? { tls: { rejectUnauthorized: false } } : {}),
+  });
+}
+
+/** Prueft Zugangsdaten, ohne die Verbindung zu behalten. */
+export async function testImapLogin(endpoint: ServerEndpoint, auth: MailAuth, tlsInsecure: boolean): Promise<void> {
+  const client = buildClient(endpoint, auth, tlsInsecure);
+  client.on('error', () => undefined);
+  try {
+    await client.connect();
+  } finally {
+    await client.logout().catch(() => client.close());
+  }
+}
+
+function hasAttachment(node: MessageStructureObject | undefined): boolean {
+  if (!node) return false;
+  if (node.childNodes?.length) return node.childNodes.some(hasAttachment);
+  if (node.disposition?.toLowerCase() === 'attachment') return true;
+  const type = node.type?.toLowerCase() ?? '';
+  const named = Boolean(node.dispositionParameters?.filename ?? node.parameters?.name);
+  return named && !type.startsWith('text/') && node.disposition?.toLowerCase() !== 'inline';
+}
+
+function toAddress(a: { name?: string; address?: string } | undefined): AddressInfo | null {
+  if (!a?.address) return null;
+  return { name: a.name ?? '', address: a.address };
+}
+
+function toSummary(msg: FetchMessageObject): MessageSummary {
+  const env = msg.envelope;
+  const flags = msg.flags ?? new Set<string>();
+  const date = env?.date ?? msg.internalDate;
+  return {
+    uid: msg.uid,
+    subject: env?.subject ?? '(kein Betreff)',
+    from: toAddress(env?.from?.[0]),
+    to: (env?.to ?? []).map(toAddress).filter((a): a is AddressInfo => a !== null),
+    date: date ? new Date(date).toISOString() : null,
+    seen: flags.has('\\Seen'),
+    flagged: flags.has('\\Flagged'),
+    answered: flags.has('\\Answered'),
+    hasAttachments: hasAttachment(msg.bodyStructure),
+    size: msg.size ?? 0,
+  };
+}
+
+export class ImapService {
+  private readonly clients = new Map<string, Promise<ImapFlow>>();
+  private readonly idleTimers = new Map<string, NodeJS.Timeout>();
+  private readonly cache = new Map<string, { value: CachedMessage; at: number }>();
+  private readonly specialFolders = new Map<string, { sent: string | null; trash: string | null; at: number }>();
+
+  constructor(private readonly deps: ImapDeps) {}
+
+  private async getClient(account: StoredAccount): Promise<ImapFlow> {
+    const existing = this.clients.get(account.id);
+    if (existing) {
+      const client = await existing.catch(() => null);
+      if (client?.usable) return client;
+      this.drop(account.id);
+    }
+    const created = (async () => {
+      const auth = await this.deps.resolveAuth(account);
+      const client = buildClient(account.imap, auth, this.deps.tlsInsecure);
+      const onGone = (): void => {
+        if (this.clients.get(account.id) === created) this.clients.delete(account.id);
+      };
+      client.on('error', onGone);
+      client.on('close', onGone);
+      await client.connect();
+      return client;
+    })();
+    this.clients.set(account.id, created);
+    try {
+      return await created;
+    } catch (err) {
+      if (this.clients.get(account.id) === created) this.clients.delete(account.id);
+      throw err;
+    }
+  }
+
+  private touch(accountId: string): void {
+    const old = this.idleTimers.get(accountId);
+    if (old) clearTimeout(old);
+    const timer = setTimeout(() => this.drop(accountId), IDLE_CLOSE_MS);
+    timer.unref();
+    this.idleTimers.set(accountId, timer);
+  }
+
+  /** Schliesst die Verbindung eines Kontos (z. B. nach Loeschen oder Passwortwechsel). */
+  drop(accountId: string): void {
+    const timer = this.idleTimers.get(accountId);
+    if (timer) clearTimeout(timer);
+    this.idleTimers.delete(accountId);
+    const pending = this.clients.get(accountId);
+    this.clients.delete(accountId);
+    this.specialFolders.delete(accountId);
+    void pending
+      ?.then((client) => client.logout().catch(() => client.close()))
+      .catch(() => undefined);
+  }
+
+  forgetCache(accountId: string): void {
+    for (const key of this.cache.keys()) {
+      if (key.startsWith(`${accountId}\u0000`)) this.cache.delete(key);
+    }
+  }
+
+  async closeAll(): Promise<void> {
+    for (const id of [...this.clients.keys()]) this.drop(id);
+  }
+
+  /** Fuehrt fn mit einer Verbindung aus; bei abgerissener Verbindung genau ein neuer Versuch. */
+  private async withClient<T>(account: StoredAccount, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      const client = await this.getClient(account);
+      this.touch(account.id);
+      try {
+        return await fn(client);
+      } catch (err) {
+        if (attempt === 0 && !client.usable) {
+          this.drop(account.id);
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  private async withMailbox<T>(
+    account: StoredAccount,
+    folder: string,
+    fn: (client: ImapFlow) => Promise<T>,
+  ): Promise<T> {
+    return this.withClient(account, async (client) => {
+      let lock;
+      try {
+        lock = await client.getMailboxLock(folder);
+      } catch (err) {
+        if (!client.usable) throw err;
+        throw new HttpError(404, `Ordner "${folder}" kann nicht geoeffnet werden.`);
+      }
+      try {
+        return await fn(client);
+      } finally {
+        lock.release();
+      }
+    });
+  }
+
+  async listFolders(account: StoredAccount): Promise<FolderInfo[]> {
+    const list = await this.withClient(account, (client) =>
+      client.list({ statusQuery: { messages: true, unseen: true } }),
+    );
+    const folders: FolderInfo[] = list.map((f) => ({
+      path: f.path,
+      name: f.name,
+      specialUse: f.specialUse ?? null,
+      selectable: !f.flags.has('\\Noselect'),
+      total: f.status?.messages ?? 0,
+      unseen: f.status?.unseen ?? 0,
+    }));
+    const rank = (f: FolderInfo): number => {
+      const idx = f.specialUse ? SPECIAL_ORDER.indexOf(f.specialUse) : -1;
+      return idx >= 0 ? idx : SPECIAL_ORDER.length;
+    };
+    folders.sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path, 'de'));
+    this.specialFolders.set(account.id, {
+      sent: folders.find((f) => f.specialUse === '\\Sent')?.path ?? null,
+      trash: folders.find((f) => f.specialUse === '\\Trash')?.path ?? null,
+      at: Date.now(),
+    });
+    return folders;
+  }
+
+  private async special(account: StoredAccount): Promise<{ sent: string | null; trash: string | null }> {
+    const cached = this.specialFolders.get(account.id);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached;
+    await this.listFolders(account);
+    return this.specialFolders.get(account.id) ?? { sent: null, trash: null };
+  }
+
+  async listMessages(
+    account: StoredAccount,
+    folder: string,
+    page: number,
+    pageSize: number,
+    query?: string,
+  ): Promise<MessagePage> {
+    const fields = { uid: true, envelope: true, flags: true, bodyStructure: true, internalDate: true, size: true };
+    return this.withMailbox(account, folder, async (client) => {
+      const items: MessageSummary[] = [];
+      let total = 0;
+      if (query) {
+        const found = await client.search(
+          { deleted: false, or: [{ subject: query }, { from: query }, { to: query }] },
+          { uid: true },
+        );
+        const uids = (found || []).slice().sort((a, b) => b - a);
+        total = uids.length;
+        const pageUids = uids.slice((page - 1) * pageSize, page * pageSize);
+        if (pageUids.length > 0) {
+          for await (const msg of client.fetch(pageUids, fields, { uid: true })) items.push(toSummary(msg));
+        }
+      } else {
+        total = client.mailbox ? client.mailbox.exists : 0;
+        const end = total - (page - 1) * pageSize;
+        if (end >= 1) {
+          const start = Math.max(1, end - pageSize + 1);
+          for await (const msg of client.fetch(`${start}:${end}`, fields)) {
+            // Server ohne MOVE-Erweiterung markieren verschobene Mails nur als geloescht.
+            if (!msg.flags?.has('\\Deleted')) items.push(toSummary(msg));
+          }
+        }
+      }
+      items.sort((a, b) => b.uid - a.uid);
+      return { total, page, pageSize, items };
+    });
+  }
+
+  private cacheKey(accountId: string, folder: string, uid: number): string {
+    return `${accountId}\u0000${folder}\u0000${uid}`;
+  }
+
+  /** Laedt eine Nachricht samt Anhaengen und haelt sie kurz im Speicher (nicht auf der Platte). */
+  async getMessage(account: StoredAccount, folder: string, uid: number): Promise<CachedMessage> {
+    const key = this.cacheKey(account.id, folder, uid);
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+
+    const value = await this.withMailbox(account, folder, async (client) => {
+      const meta = await client.fetchOne(String(uid), { size: true, flags: true }, { uid: true });
+      if (!meta) throw new HttpError(404, 'Nachricht nicht gefunden.');
+      const size = meta.size ?? 0;
+      if (size > MAX_MESSAGE_BYTES) {
+        throw new HttpError(413, 'Nachricht ist groesser als 50 MB und wird nicht geladen.');
+      }
+      const full = await client.fetchOne(String(uid), { source: true }, { uid: true });
+      if (!full || !full.source) throw new HttpError(404, 'Nachricht nicht gefunden.');
+      const parsed = await simpleParser(full.source);
+      return { parsed, flags: new Set(meta.flags ?? []), size };
+    });
+
+    this.cache.set(key, { value, at: Date.now() });
+    while (this.cache.size > CACHE_MAX) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) break;
+      this.cache.delete(oldest);
+    }
+    return value;
+  }
+
+  async setFlag(account: StoredAccount, folder: string, uid: number, flag: string, on: boolean): Promise<void> {
+    await this.withMailbox(account, folder, async (client) => {
+      // imapflow meldet abgelehnte Befehle als false statt als Ausnahme.
+      const ok = on
+        ? await client.messageFlagsAdd(String(uid), [flag], { uid: true })
+        : await client.messageFlagsRemove(String(uid), [flag], { uid: true });
+      if (!ok) throw new HttpError(502, 'Der Mailserver hat die Aenderung der Markierung abgelehnt.');
+    });
+    const hit = this.cache.get(this.cacheKey(account.id, folder, uid));
+    if (hit) {
+      if (on) hit.value.flags.add(flag);
+      else hit.value.flags.delete(flag);
+    }
+  }
+
+  async moveToTrash(account: StoredAccount, folder: string, uid: number): Promise<void> {
+    const { trash } = await this.special(account);
+    if (!trash) throw new HttpError(400, 'Kein Papierkorb-Ordner auf dem Server gefunden.');
+    if (trash === folder) throw new HttpError(400, 'Nachricht liegt bereits im Papierkorb.');
+    await this.moveMessage(account, folder, uid, trash);
+  }
+
+  async moveMessage(account: StoredAccount, folder: string, uid: number, destination: string): Promise<void> {
+    await this.withMailbox(account, folder, async (client) => {
+      // imapflow meldet abgelehnte Befehle als false statt als Ausnahme.
+      if (await client.messageMove(String(uid), destination, { uid: true })) return;
+      // Ersatzweg fuer Server, die MOVE ablehnen: kopieren, dann das Original entfernen.
+      const copied = await client.messageCopy(String(uid), destination, { uid: true });
+      if (!copied) throw new HttpError(502, `Der Mailserver hat das Verschieben nach "${destination}" abgelehnt.`);
+      if (!(await client.messageDelete(String(uid), { uid: true }))) {
+        throw new HttpError(502, `Kopie liegt in "${destination}", aber das Original konnte nicht entfernt werden.`);
+      }
+    });
+    this.cache.delete(this.cacheKey(account.id, folder, uid));
+  }
+
+  /** Legt eine gesendete Nachricht im Gesendet-Ordner ab. Gibt false zurueck, wenn es keinen gibt. */
+  async appendToSent(account: StoredAccount, raw: Buffer): Promise<boolean> {
+    const { sent } = await this.special(account);
+    if (!sent) return false;
+    const result = await this.withClient(account, (client) => client.append(sent, raw, ['\\Seen']));
+    if (!result) throw new Error('Der Mailserver hat die Ablage abgelehnt.');
+    return true;
+  }
+}
