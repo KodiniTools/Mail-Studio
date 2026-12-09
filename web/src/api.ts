@@ -151,6 +151,18 @@ export const api = {
     request<{ ok: true }>(`accounts/${enc(id)}/messages/${uid}/seen`, { method: 'POST', json: { folder, seen } }),
   trash: (id: string, folder: string, uid: number) =>
     request<{ ok: true }>(`accounts/${enc(id)}/messages/${uid}/trash`, { method: 'POST', json: { folder } }),
+  trashMany: (id: string, folder: string, uids: number[]) =>
+    request<{ ok: true; count: number }>(`accounts/${enc(id)}/messages/trash`, {
+      method: 'POST',
+      json: { folder, uids },
+      timeoutMs: 120_000,
+    }),
+  moveMany: (id: string, folder: string, uids: number[], destination: string) =>
+    request<{ ok: true; count: number }>(`accounts/${enc(id)}/messages/move`, {
+      method: 'POST',
+      json: { folder, uids, destination },
+      timeoutMs: 120_000,
+    }),
   send: (id: string, payload: unknown, files: File[]) => {
     const form = new FormData();
     form.set('payload', JSON.stringify(payload));

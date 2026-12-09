@@ -308,3 +308,76 @@ describe('API: Anmeldung und Schutz', () => {
     app.ctx.store.deleteAccount('acc-pause');
   });
 });
+
+describe('API: Sammel-Aktionen', () => {
+  const stored = () => ({
+    id: 'acc-bulk',
+    label: 'Bulk',
+    email: 'bulk@b.ch',
+    fromName: '',
+    signature: '',
+    provider: 'imap' as const,
+    user: 'bulk@b.ch',
+    imap: { host: 'imap.b.ch', port: 993, secure: true },
+    smtp: { host: 'smtp.b.ch', port: 465, secure: true },
+    secretEnc: app.ctx.store.encryptSecret({ type: 'password', pass: 'x' }),
+    createdAt: new Date().toISOString(),
+  });
+
+  it('prueft die UID-Liste und gibt doppelte UIDs nur einmal weiter', async () => {
+    app.ctx.store.saveAccount(stored());
+    const cookie = await app.login();
+    const move = vi.spyOn(app.ctx.imap, 'moveMessages').mockResolvedValue();
+    const trash = vi.spyOn(app.ctx.imap, 'trashMessages').mockResolvedValue();
+    try {
+      const empty = await app.request('/api/accounts/acc-bulk/messages/trash', {
+        method: 'POST',
+        cookie,
+        json: { folder: 'INBOX', uids: [] },
+      });
+      expect(empty.status).toBe(400);
+      const tooMany = await app.request('/api/accounts/acc-bulk/messages/trash', {
+        method: 'POST',
+        cookie,
+        json: { folder: 'INBOX', uids: Array.from({ length: 501 }, (_, i) => i + 1) },
+      });
+      expect(tooMany.status).toBe(400);
+      const bad = await app.request('/api/accounts/acc-bulk/messages/move', {
+        method: 'POST',
+        cookie,
+        json: { folder: 'INBOX', uids: [0, -1] },
+      });
+      expect(bad.status).toBe(400);
+      expect(move).not.toHaveBeenCalled();
+
+      const t = await app.request('/api/accounts/acc-bulk/messages/trash', {
+        method: 'POST',
+        cookie,
+        json: { folder: 'INBOX', uids: [4, 2, 4] },
+      });
+      expect(t.status).toBe(200);
+      expect(await t.json()).toEqual({ ok: true, count: 2 });
+      expect(trash).toHaveBeenCalledWith(expect.objectContaining({ id: 'acc-bulk' }), 'INBOX', [4, 2]);
+
+      const m = await app.request('/api/accounts/acc-bulk/messages/move', {
+        method: 'POST',
+        cookie,
+        json: { folder: 'INBOX', uids: [9], destination: 'Archiv' },
+      });
+      expect(m.status).toBe(200);
+      expect(move).toHaveBeenCalledWith(expect.objectContaining({ id: 'acc-bulk' }), 'INBOX', [9], 'Archiv');
+
+      await app.request('/api/accounts/acc-bulk', { method: 'PATCH', cookie, json: { enabled: false } });
+      const paused = await app.request('/api/accounts/acc-bulk/messages/trash', {
+        method: 'POST',
+        cookie,
+        json: { folder: 'INBOX', uids: [1] },
+      });
+      expect(paused.status).toBe(409);
+    } finally {
+      move.mockRestore();
+      trash.mockRestore();
+      app.ctx.store.deleteAccount('acc-bulk');
+    }
+  });
+});

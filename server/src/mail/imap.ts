@@ -378,24 +378,39 @@ export class ImapService {
   }
 
   async moveToTrash(account: StoredAccount, folder: string, uid: number): Promise<void> {
+    await this.trashMessages(account, folder, [uid]);
+  }
+
+  /** Verschiebt mehrere Nachrichten in einem Befehl in den Papierkorb. */
+  async trashMessages(account: StoredAccount, folder: string, uids: number[]): Promise<void> {
     const { trash } = await this.special(account);
     if (!trash) throw new HttpError(400, 'Kein Papierkorb-Ordner auf dem Server gefunden.');
-    if (trash === folder) throw new HttpError(400, 'Nachricht liegt bereits im Papierkorb.');
-    await this.moveMessage(account, folder, uid, trash);
+    if (trash === folder) throw new HttpError(400, 'Die Nachrichten liegen bereits im Papierkorb.');
+    await this.moveMessages(account, folder, uids, trash);
   }
 
   async moveMessage(account: StoredAccount, folder: string, uid: number, destination: string): Promise<void> {
+    await this.moveMessages(account, folder, [uid], destination);
+  }
+
+  /** Verschiebt mehrere Nachrichten (UIDs) in einem IMAP-Befehl. */
+  async moveMessages(account: StoredAccount, folder: string, uids: number[], destination: string): Promise<void> {
+    if (uids.length === 0) return;
+    if (destination === folder) throw new HttpError(400, 'Quell- und Zielordner sind gleich.');
     await this.withMailbox(account, folder, async (client) => {
       // imapflow meldet abgelehnte Befehle als false statt als Ausnahme.
-      if (await client.messageMove(String(uid), destination, { uid: true })) return;
-      // Ersatzweg fuer Server, die MOVE ablehnen: kopieren, dann das Original entfernen.
-      const copied = await client.messageCopy(String(uid), destination, { uid: true });
+      if (await client.messageMove(uids, destination, { uid: true })) return;
+      // Ersatzweg fuer Server, die MOVE ablehnen: kopieren, dann die Originale entfernen.
+      const copied = await client.messageCopy(uids, destination, { uid: true });
       if (!copied) throw new HttpError(502, `Der Mailserver hat das Verschieben nach "${destination}" abgelehnt.`);
-      if (!(await client.messageDelete(String(uid), { uid: true }))) {
-        throw new HttpError(502, `Kopie liegt in "${destination}", aber das Original konnte nicht entfernt werden.`);
+      if (!(await client.messageDelete(uids, { uid: true }))) {
+        throw new HttpError(
+          502,
+          `Kopien liegen in "${destination}", aber die Originale konnten nicht entfernt werden.`,
+        );
       }
     });
-    this.cache.delete(this.cacheKey(account.id, folder, uid));
+    for (const uid of uids) this.cache.delete(this.cacheKey(account.id, folder, uid));
   }
 
   /** Legt eine gesendete Nachricht im Gesendet-Ordner ab. Gibt false zurueck, wenn es keinen gibt. */

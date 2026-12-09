@@ -25,10 +25,14 @@ interface FakeClient {
   logout: () => Promise<void>;
   close: () => void;
   on: () => void;
-  list: () => Promise<[]>;
+  list: () => Promise<unknown[]>;
+  getMailboxLock: () => Promise<{ release: () => void }>;
+  messageMove: ReturnType<typeof vi.fn>;
+  messageCopy: ReturnType<typeof vi.fn>;
+  messageDelete: ReturnType<typeof vi.fn>;
 }
 
-function setup(connectErrors: unknown[] = []) {
+function setup(connectErrors: unknown[] = [], folderList: unknown[] = [], moveResult: unknown = { uidMap: new Map() }) {
   const created: FakeClient[] = [];
   const createClient = vi.fn(() => {
     const client: FakeClient = {
@@ -53,7 +57,11 @@ function setup(connectErrors: unknown[] = []) {
       },
       close: () => undefined,
       on: () => undefined,
-      list: () => Promise.resolve([]),
+      list: () => Promise.resolve(folderList),
+      getMailboxLock: () => Promise.resolve({ release: () => undefined }),
+      messageMove: vi.fn(() => Promise.resolve(moveResult)),
+      messageCopy: vi.fn(() => Promise.resolve({ uidMap: new Map() })),
+      messageDelete: vi.fn(() => Promise.resolve(true)),
     };
     created.push(client);
     return client as unknown as ImapFlow;
@@ -105,5 +113,45 @@ describe('ImapService: Verbindungen', () => {
     const { imap, createClient } = setup([{ authenticationFailed: true, code: 'ECONNRESET' }]);
     await expect(imap.listFolders(account)).rejects.toMatchObject({ authenticationFailed: true });
     expect(createClient).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ImapService: Sammel-Aktionen', () => {
+  const folders = [
+    { path: 'INBOX', name: 'INBOX', specialUse: '\\Inbox', flags: new Set(), subscribed: true },
+    { path: 'Trash', name: 'Trash', specialUse: '\\Trash', flags: new Set(), subscribed: true },
+    { path: 'Archiv', name: 'Archiv', flags: new Set(), subscribed: true },
+  ];
+
+  it('verschiebt alle UIDs in einem einzigen Server-Befehl', async () => {
+    const { imap, created } = setup([], folders);
+    await imap.moveMessages(account, 'INBOX', [3, 5, 8], 'Archiv');
+    expect(created[0]!.messageMove).toHaveBeenCalledTimes(1);
+    expect(created[0]!.messageMove).toHaveBeenCalledWith([3, 5, 8], 'Archiv', { uid: true });
+    expect(created[0]!.messageCopy).not.toHaveBeenCalled();
+    await imap.closeAll();
+  });
+
+  it('faellt auf Kopieren + Loeschen zurueck, wenn MOVE scheitert', async () => {
+    const { imap, created } = setup([], folders, false);
+    await imap.moveMessages(account, 'INBOX', [3, 5], 'Archiv');
+    expect(created[0]!.messageCopy).toHaveBeenCalledWith([3, 5], 'Archiv', { uid: true });
+    expect(created[0]!.messageDelete).toHaveBeenCalledWith([3, 5], { uid: true });
+    await imap.closeAll();
+  });
+
+  it('lehnt gleichen Quell- und Zielordner ab und tut bei leerer Liste nichts', async () => {
+    const { imap, createClient } = setup([], folders);
+    await expect(imap.moveMessages(account, 'INBOX', [1], 'INBOX')).rejects.toMatchObject({ status: 400 });
+    await imap.moveMessages(account, 'INBOX', [], 'Archiv');
+    expect(createClient).not.toHaveBeenCalled();
+  });
+
+  it('Papierkorb: verschiebt in den Trash-Ordner, nicht aus ihm heraus', async () => {
+    const { imap, created } = setup([], folders);
+    await imap.trashMessages(account, 'INBOX', [7, 9]);
+    expect(created[0]!.messageMove).toHaveBeenCalledWith([7, 9], 'Trash', { uid: true });
+    await expect(imap.trashMessages(account, 'Trash', [7])).rejects.toMatchObject({ status: 400 });
+    await imap.closeAll();
   });
 });

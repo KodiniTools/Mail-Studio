@@ -28,6 +28,10 @@ export const useMailStore = defineStore('mail', () => {
   const selectedUid = ref<number | null>(null);
   const showImages = ref(false);
 
+  /** Markierte Nachrichten (UIDs) im aktuellen Ordner fuer Sammel-Aktionen. */
+  const selection = ref<Set<number>>(new Set());
+  const bulkBusy = ref(false);
+
   const error = ref<string | null>(null);
   const compose = ref<ComposeDraft | null>(null);
 
@@ -42,6 +46,33 @@ export const useMailStore = defineStore('mail', () => {
   const account = computed(() => activeAccounts.value.find((a) => a.id === accountId.value) ?? null);
   const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
   const currentFolder = computed(() => folders.value.find((f) => f.path === folder.value) ?? null);
+  const selectedCount = computed(() => selection.value.size);
+  const allOnPageSelected = computed(
+    () => items.value.length > 0 && items.value.every((m) => selection.value.has(m.uid)),
+  );
+  /** Ziele fuer „Verschieben nach“: alle oeffenbaren Ordner ausser dem aktuellen. */
+  const moveTargets = computed(() => folders.value.filter((f) => f.selectable && f.path !== folder.value));
+
+  function clearSelection(): void {
+    if (selection.value.size) selection.value = new Set();
+  }
+
+  function toggleSelect(uid: number): void {
+    const next = new Set(selection.value);
+    if (next.has(uid)) next.delete(uid);
+    else next.add(uid);
+    selection.value = next;
+  }
+
+  function toggleSelectAllOnPage(): void {
+    if (allOnPageSelected.value) {
+      const next = new Set(selection.value);
+      for (const m of items.value) next.delete(m.uid);
+      selection.value = next;
+    } else {
+      selection.value = new Set([...selection.value, ...items.value.map((m) => m.uid)]);
+    }
+  }
 
   function resetMailbox(): void {
     foldersCtl?.abort();
@@ -55,6 +86,7 @@ export const useMailStore = defineStore('mail', () => {
     message.value = null;
     selectedUid.value = null;
     folder.value = 'INBOX';
+    selection.value = new Set();
   }
 
   async function loadAccounts(): Promise<void> {
@@ -100,6 +132,11 @@ export const useMailStore = defineStore('mail', () => {
       if (ctl.signal.aborted) return;
       items.value = res.items;
       total.value = res.total;
+      // Markierungen nur fuer sichtbare Nachrichten behalten (Seite, Suche oder Inhalt koennen sich geaendert haben).
+      const visible = new Set(res.items.map((m) => m.uid));
+      if ([...selection.value].some((uid) => !visible.has(uid))) {
+        selection.value = new Set([...selection.value].filter((uid) => visible.has(uid)));
+      }
     } catch (err) {
       if (!ctl.signal.aborted) {
         items.value = [];
@@ -124,6 +161,7 @@ export const useMailStore = defineStore('mail', () => {
     query.value = '';
     message.value = null;
     selectedUid.value = null;
+    selection.value = new Set();
     messageCtl?.abort();
     await loadMessages();
   }
@@ -224,6 +262,37 @@ export const useMailStore = defineStore('mail', () => {
     }
   }
 
+  /** Gemeinsamer Ablauf fuer Sammel-Aktionen: offene Mail schliessen, wenn betroffen, danach neu laden. */
+  async function runBulk(action: (id: string, folder: string, uids: number[]) => Promise<unknown>): Promise<boolean> {
+    const id = accountId.value;
+    const uids = [...selection.value];
+    if (!id || uids.length === 0 || bulkBusy.value) return false;
+    bulkBusy.value = true;
+    error.value = null;
+    try {
+      await action(id, folder.value, uids);
+      if (selectedUid.value !== null && selection.value.has(selectedUid.value)) closeMessage();
+      selection.value = new Set();
+      return true;
+    } catch (err) {
+      error.value = messageOf(err);
+      return false;
+    } finally {
+      bulkBusy.value = false;
+      // Auch nach einem Fehler neu laden: ein Teil kann bereits verschoben sein.
+      await refresh();
+    }
+  }
+
+  function bulkTrash(): Promise<boolean> {
+    return runBulk((id, f, uids) => api.trashMany(id, f, uids));
+  }
+
+  function bulkMove(destination: string): Promise<boolean> {
+    if (!destination || destination === folder.value) return Promise.resolve(false);
+    return runBulk((id, f, uids) => api.moveMany(id, f, uids, destination));
+  }
+
   function openCompose(draft: ComposeDraft): void {
     compose.value = draft;
   }
@@ -272,6 +341,16 @@ export const useMailStore = defineStore('mail', () => {
     markUnread,
     trashCurrent,
     patchSummary,
+    selection,
+    selectedCount,
+    allOnPageSelected,
+    moveTargets,
+    bulkBusy,
+    toggleSelect,
+    toggleSelectAllOnPage,
+    clearSelection,
+    bulkTrash,
+    bulkMove,
     openCompose,
     closeCompose,
     clearError,

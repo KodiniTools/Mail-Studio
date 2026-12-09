@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, LoaderCircle, Paperclip, RefreshCw, Reply, Search, X } from 'lucide-vue-next';
+import {
+  ChevronLeft,
+  ChevronRight,
+  FolderInput,
+  LoaderCircle,
+  Paperclip,
+  RefreshCw,
+  Reply,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-vue-next';
 import { ref, watch } from 'vue';
 import { useMailStore } from '@/stores/mail';
 import { displayName, folderLabel, formatListDate } from '@/utils';
@@ -21,6 +32,18 @@ function submitSearch(): void {
 function clearSearch(): void {
   searchText.value = '';
   void mail.search('');
+}
+
+function isTrashFolder(): boolean {
+  return mail.currentFolder?.specialUse === '\\Trash';
+}
+
+function onMoveTarget(event: Event): void {
+  const select = event.target as HTMLSelectElement;
+  const destination = select.value;
+  // Zurueck auf den Platzhalter, damit dasselbe Ziel spaeter erneut waehlbar ist.
+  select.value = '';
+  if (destination) void mail.bulkMove(destination);
 }
 
 function isSentFolder(): boolean {
@@ -88,6 +111,70 @@ function isSentFolder(): boolean {
       </form>
     </div>
 
+    <div
+      v-if="mail.items.length > 0"
+      class="flex min-h-11 flex-wrap items-center gap-2 border-b border-border px-4 py-1.5 text-[13px]"
+      data-test="bulk-bar"
+    >
+      <label class="flex cursor-pointer items-center gap-2 text-muted-foreground">
+        <input
+          type="checkbox"
+          class="h-4 w-4 cursor-pointer accent-accent"
+          :checked="mail.allOnPageSelected"
+          :indeterminate="mail.selectedCount > 0 && !mail.allOnPageSelected"
+          aria-label="Alle Nachrichten auf dieser Seite markieren"
+          data-test="select-all"
+          @change="mail.toggleSelectAllOnPage()"
+        />
+        <span v-if="mail.selectedCount === 0">Alle markieren</span>
+        <span v-else class="text-foreground">{{ mail.selectedCount }} ausgewählt</span>
+      </label>
+      <template v-if="mail.selectedCount > 0">
+        <div class="ml-auto flex items-center gap-1.5">
+          <LoaderCircle v-if="mail.bulkBusy" :size="16" class="spin text-muted-foreground" />
+          <button
+            v-if="!isTrashFolder()"
+            type="button"
+            class="btn btn-ghost !h-8 !px-2.5"
+            :disabled="mail.bulkBusy"
+            title="In den Papierkorb"
+            data-test="bulk-trash"
+            @click="mail.bulkTrash()"
+          >
+            <Trash2 :size="16" :stroke-width="1.8" class="text-link" />
+            <span class="hidden sm:inline">Löschen</span>
+          </button>
+          <label class="relative flex items-center" title="Verschieben nach">
+            <FolderInput
+              :size="16"
+              :stroke-width="1.8"
+              class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-link"
+            />
+            <select
+              class="field !h-8 !w-auto !py-0 !pl-8 !text-[13px]"
+              aria-label="Markierte Nachrichten verschieben nach"
+              :disabled="mail.bulkBusy || mail.moveTargets.length === 0"
+              data-test="bulk-move"
+              @change="onMoveTarget"
+            >
+              <option value="">Verschieben nach …</option>
+              <option v-for="f in mail.moveTargets" :key="f.path" :value="f.path">{{ folderLabel(f) }}</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            class="btn btn-ghost btn-icon !h-8 !w-8"
+            :disabled="mail.bulkBusy"
+            aria-label="Auswahl aufheben"
+            title="Auswahl aufheben"
+            @click="mail.clearSelection()"
+          >
+            <X :size="16" />
+          </button>
+        </div>
+      </template>
+    </div>
+
     <div class="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
       <div
         v-if="mail.listLoading && mail.items.length === 0"
@@ -99,10 +186,27 @@ function isSentFolder(): boolean {
         {{ mail.query ? 'Keine Treffer für diese Suche.' : 'Dieser Ordner ist leer.' }}
       </p>
       <ul v-else>
-        <li v-for="m in mail.items" :key="m.uid">
+        <li
+          v-for="m in mail.items"
+          :key="m.uid"
+          class="flex items-stretch border-b border-border transition-colors hover:bg-secondary"
+          :class="[
+            mail.selectedUid === m.uid || mail.selection.has(m.uid) ? 'bg-muted' : '',
+            m.seen ? '' : 'border-l-[3px] border-l-accent',
+          ]"
+        >
+          <label class="flex shrink-0 cursor-pointer items-start pl-4 pr-1 pt-[15px]">
+            <input
+              type="checkbox"
+              class="h-4 w-4 cursor-pointer accent-accent"
+              :checked="mail.selection.has(m.uid)"
+              :aria-label="`Nachricht markieren: ${m.subject}`"
+              data-test="select-row"
+              @change="mail.toggleSelect(m.uid)"
+            />
+          </label>
           <button
-            class="block w-full border-b border-border px-4 py-3 text-left transition-colors hover:bg-secondary"
-            :class="[mail.selectedUid === m.uid ? 'bg-muted' : '', m.seen ? '' : 'border-l-[3px] border-l-accent']"
+            class="block min-w-0 flex-1 py-3 pl-2 pr-4 text-left"
             :aria-current="mail.selectedUid === m.uid ? 'true' : undefined"
             @click="mail.openMessage(m.uid)"
           >
