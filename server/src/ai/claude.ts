@@ -253,7 +253,9 @@ export class ClaudeRunner implements AiRunner {
     apiKey: string,
     private readonly model: string,
   ) {
-    this.client = apiKey ? new Anthropic({ apiKey, maxRetries: 1 }) : null;
+    // Kein automatischer Retry: 120 s pro Versuch bleiben so unter dem Frontend-Timeout (150 s)
+    // und dem Nginx-Timeout (180 s). Bei Ueberlast meldet sich der Nutzer per Knopf erneut.
+    this.client = apiKey ? new Anthropic({ apiKey, maxRetries: 0 }) : null;
   }
 
   isConfigured(): boolean {

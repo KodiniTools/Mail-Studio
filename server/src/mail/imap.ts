@@ -62,6 +62,8 @@ export interface ImapDeps {
   tlsInsecure: boolean;
   /** Nur fuer Tests: Obergrenze des Mail-Caches in Bytes. */
   cacheMaxBytes?: number;
+  /** Nur fuer Tests: ersetzt den Aufbau der IMAP-Verbindung. */
+  createClient?: (endpoint: ServerEndpoint, auth: MailAuth, tlsInsecure: boolean) => ImapFlow;
 }
 
 function buildClient(endpoint: ServerEndpoint, auth: MailAuth, tlsInsecure: boolean): ImapFlow {
@@ -132,15 +134,19 @@ export class ImapService {
   }
 
   private async getClient(account: StoredAccount): Promise<ImapFlow> {
-    const existing = this.clients.get(account.id);
-    if (existing) {
+    for (;;) {
+      const existing = this.clients.get(account.id);
+      if (!existing) break;
       const client = await existing.catch(() => null);
       if (client?.usable) return client;
+      // Ein paralleler Aufruf hat die tote Verbindung schon ersetzt: dessen neue nutzen, nicht schliessen.
+      if (this.clients.get(account.id) !== existing) continue;
       this.drop(account.id);
+      break;
     }
     const created = (async () => {
       const auth = await this.deps.resolveAuth(account);
-      const client = buildClient(account.imap, auth, this.deps.tlsInsecure);
+      const client = (this.deps.createClient ?? buildClient)(account.imap, auth, this.deps.tlsInsecure);
       const onGone = (): void => {
         if (this.clients.get(account.id) === created) this.clients.delete(account.id);
       };

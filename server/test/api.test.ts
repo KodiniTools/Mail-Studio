@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PASSWORD, startTestApp, type TestApp } from './helpers.js';
 
 let app: TestApp;
@@ -198,5 +198,23 @@ describe('API: Anmeldung und Schutz', () => {
     const b = await app.request('/api/accounts/acc-1/send', { method: 'POST', cookie, body: twice });
     expect(b.status).toBe(400);
     expect(await b.json()).toEqual({ error: 'Feld "payload" fehlt oder ist kein JSON.' });
+  });
+
+  it('Microsoft-Ruecksprung ueberschreibt kein Gmail-/IMAP-Konto derselben Adresse', async () => {
+    const before = app.ctx.store.getAccount('acc-1')!;
+    const finish = vi
+      .spyOn(app.ctx.msOauth, 'finish')
+      .mockResolvedValue({ email: before.email, label: 'Outlook', refreshToken: 'rt' });
+    try {
+      const res = await app.request('/api/oauth/microsoft/callback?state=s&code=c');
+      expect(res.status).toBe(302);
+      const location = decodeURIComponent((res.headers.get('location') ?? '').replace(/\+/g, ' '));
+      expect(location).toContain('ms=error');
+      expect(location).toContain('bereits als anderes Konto');
+      expect(app.ctx.store.getAccount('acc-1')).toEqual(before);
+      expect(app.ctx.store.listAccounts().filter((a) => a.email === before.email)).toHaveLength(1);
+    } finally {
+      finish.mockRestore();
+    }
   });
 });
