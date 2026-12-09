@@ -30,8 +30,8 @@ export function createApp(ctx: AppContext): Express {
   const { config, store } = ctx;
 
   app.disable('x-powered-by');
-  // Nginx laeuft auf demselben Host; nur dessen X-Forwarded-For wird vertraut.
-  app.set('trust proxy', 'loopback');
+  // Standard: Nginx auf demselben Host (loopback). Fuer Traefik in Docker z. B. TRUST_PROXY=loopback,uniquelocal.
+  app.set('trust proxy', config.trustProxy);
 
   app.use(
     helmet({

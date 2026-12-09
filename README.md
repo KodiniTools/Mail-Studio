@@ -75,6 +75,8 @@ Spätere Updates: nur noch `.\deploy\deploy.ps1 -Server root@DEINE-IP`. Die `.en
 
 Falls auf dem VPS Traefik statt Nginx die Ports 80/443 hält: dort eine Route für `mail.kodinitools.com` auf `http://127.0.0.1:3090` anlegen. Der Node-Prozess braucht nur `X-Forwarded-For` und `X-Forwarded-Proto`.
 
+Die Login-Sperre zählt Fehlversuche pro Client-IP und liest diese aus `X-Forwarded-For`, aber nur von Proxys, denen `TRUST_PROXY` in der `.env` vertraut (Standard `loopback`). Erreicht Traefik die App aus einem Docker-Netz (Absender z. B. `172.17.0.1`), `TRUST_PROXY=loopback,uniquelocal` setzen und `pm2 restart mail-studio --update-env`. Sonst teilen sich alle Besucher eine IP, und fünf Fehlversuche eines Fremden sperren auch dich aus.
+
 ## Postfächer verbinden
 
 **Gmail:** Im Google-Konto die Bestätigung in zwei Schritten einschalten, dann unter `myaccount.google.com/apppasswords` ein App-Passwort erzeugen und in der App eintragen. Bei Google-Workspace-Konten kann der Administrator App-Passwörter gesperrt haben.

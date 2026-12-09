@@ -89,6 +89,56 @@ describe('API: Anmeldung und Schutz', () => {
     }
   });
 
+  it('Login-Sperre gilt pro Client-IP hinter einem vertrauten Proxy', async () => {
+    // Testanfragen kommen von 127.0.0.1, also wie von Nginx auf demselben Host.
+    const fresh = await startTestApp();
+    try {
+      const from = (ip: string) => ({ 'x-forwarded-for': ip });
+      for (let i = 0; i < 5; i += 1) {
+        await fresh.request('/api/auth/login', {
+          method: 'POST',
+          headers: from('203.0.113.1'),
+          json: { password: 'falsch', code: '000000' },
+        });
+      }
+      const blocked = await fresh.request('/api/auth/login', {
+        method: 'POST',
+        headers: from('203.0.113.1'),
+        json: { password: PASSWORD, code: fresh.nextCode() },
+      });
+      expect(blocked.status).toBe(429);
+      const other = await fresh.request('/api/auth/login', {
+        method: 'POST',
+        headers: from('203.0.113.2'),
+        json: { password: PASSWORD, code: fresh.nextCode() },
+      });
+      expect(other.status).toBe(200);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  it('TRUST_PROXY=false ignoriert X-Forwarded-For', async () => {
+    const fresh = await startTestApp({ TRUST_PROXY: 'false' });
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        await fresh.request('/api/auth/login', {
+          method: 'POST',
+          headers: { 'x-forwarded-for': `203.0.113.${i + 10}` },
+          json: { password: 'falsch', code: '000000' },
+        });
+      }
+      const res = await fresh.request('/api/auth/login', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '203.0.113.99' },
+        json: { password: PASSWORD, code: fresh.nextCode() },
+      });
+      expect(res.status).toBe(429);
+    } finally {
+      await fresh.close();
+    }
+  });
+
   it('validiert Eingaben und kennt unbekannte Konten', async () => {
     const cookie = await app.login();
     const bad = await app.request('/api/accounts', {

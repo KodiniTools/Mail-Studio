@@ -1,6 +1,7 @@
 import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';
 import { HttpError } from '../errors.js';
+import { MessageCache } from './messageCache.js';
 import type { ServerEndpoint, StoredAccount } from '../store.js';
 
 export type MailAuth = { user: string; pass: string } | { user: string; accessToken: string };
@@ -48,12 +49,19 @@ export interface CachedMessage {
 const IDLE_CLOSE_MS = 3 * 60 * 1000;
 const MAX_MESSAGE_BYTES = 50 * 1024 * 1024;
 const CACHE_TTL_MS = 5 * 60 * 1000;
-const CACHE_MAX = 20;
+/**
+ * Obergrenze fuer geoeffnete Mails im Arbeitsspeicher, gemessen an der Rohgroesse.
+ * Geparst belegt eine Mail grob das Ein- bis Zweifache; zusammen mit dem Grundbedarf
+ * bleibt der Prozess so unter max_memory_restart (400 MB) in deploy/ecosystem.config.cjs.
+ */
+export const DEFAULT_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const SPECIAL_ORDER = ['\\Inbox', '\\Drafts', '\\Sent', '\\Archive', '\\Junk', '\\Trash'];
 
 export interface ImapDeps {
   resolveAuth: (account: StoredAccount) => Promise<MailAuth>;
   tlsInsecure: boolean;
+  /** Nur fuer Tests: Obergrenze des Mail-Caches in Bytes. */
+  cacheMaxBytes?: number;
 }
 
 function buildClient(endpoint: ServerEndpoint, auth: MailAuth, tlsInsecure: boolean): ImapFlow {
@@ -116,10 +124,12 @@ function toSummary(msg: FetchMessageObject): MessageSummary {
 export class ImapService {
   private readonly clients = new Map<string, Promise<ImapFlow>>();
   private readonly idleTimers = new Map<string, NodeJS.Timeout>();
-  private readonly cache = new Map<string, { value: CachedMessage; at: number }>();
+  private readonly cache: MessageCache<CachedMessage>;
   private readonly specialFolders = new Map<string, { sent: string | null; trash: string | null; at: number }>();
 
-  constructor(private readonly deps: ImapDeps) {}
+  constructor(private readonly deps: ImapDeps) {
+    this.cache = new MessageCache(deps.cacheMaxBytes ?? DEFAULT_CACHE_MAX_BYTES, CACHE_TTL_MS);
+  }
 
   private async getClient(account: StoredAccount): Promise<ImapFlow> {
     const existing = this.clients.get(account.id);
@@ -168,9 +178,7 @@ export class ImapService {
   }
 
   forgetCache(accountId: string): void {
-    for (const key of this.cache.keys()) {
-      if (key.startsWith(`${accountId}\u0000`)) this.cache.delete(key);
-    }
+    this.cache.deleteWhere((key) => key.startsWith(`${accountId}\u0000`));
   }
 
   closeAll(): Promise<void> {
@@ -294,7 +302,7 @@ export class ImapService {
   async getMessage(account: StoredAccount, folder: string, uid: number): Promise<CachedMessage> {
     const key = this.cacheKey(account.id, folder, uid);
     const hit = this.cache.get(key);
-    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+    if (hit) return hit;
 
     const value = await this.withMailbox(account, folder, async (client) => {
       const meta = await client.fetchOne(String(uid), { size: true, flags: true }, { uid: true });
@@ -306,15 +314,10 @@ export class ImapService {
       const full = await client.fetchOne(String(uid), { source: true }, { uid: true });
       if (!full || !full.source) throw new HttpError(404, 'Nachricht nicht gefunden.');
       const parsed = await simpleParser(full.source);
-      return { parsed, flags: new Set(meta.flags ?? []), size };
+      return { parsed, flags: new Set(meta.flags ?? []), size: full.source.length };
     });
 
-    this.cache.set(key, { value, at: Date.now() });
-    while (this.cache.size > CACHE_MAX) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest === undefined) break;
-      this.cache.delete(oldest);
-    }
+    this.cache.set(key, value, value.size);
     return value;
   }
 
@@ -326,10 +329,10 @@ export class ImapService {
         : await client.messageFlagsRemove(String(uid), [flag], { uid: true });
       if (!ok) throw new HttpError(502, 'Der Mailserver hat die Aenderung der Markierung abgelehnt.');
     });
-    const hit = this.cache.get(this.cacheKey(account.id, folder, uid));
+    const hit = this.cache.peek(this.cacheKey(account.id, folder, uid));
     if (hit) {
-      if (on) hit.value.flags.add(flag);
-      else hit.value.flags.delete(flag);
+      if (on) hit.flags.add(flag);
+      else hit.flags.delete(flag);
     }
   }
 

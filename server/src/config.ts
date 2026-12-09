@@ -17,6 +17,21 @@ const schema = z.object({
   MS_CLIENT_ID: z.string().default(''),
   MS_CLIENT_SECRET: z.string().default(''),
   MS_TENANT: z.string().default('common'),
+  /**
+   * Welchen Proxys X-Forwarded-For geglaubt wird (Express "trust proxy").
+   * Kommaliste aus loopback, linklocal, uniquelocal, IPs und CIDRs, oder Anzahl Hops, oder false.
+   * "true" ist bewusst nicht erlaubt: dann koennte jeder die IP der Login-Sperre faelschen.
+   */
+  TRUST_PROXY: z
+    .string()
+    .trim()
+    .default('loopback')
+    .refine(
+      (v) =>
+        /^(false|0|\d+)$/.test(v) ||
+        v.split(',').every((p) => /^(loopback|linklocal|uniquelocal|[0-9a-fA-F.:]+(\/\d{1,3})?)$/.test(p.trim())),
+      'erwartet loopback/linklocal/uniquelocal, IPs/CIDRs (kommagetrennt), eine Zahl oder false',
+    ),
   /** Nur fuer lokale Tests: TLS-Zertifikate der Mailserver nicht pruefen. */
   MAIL_TLS_INSECURE: z.enum(['0', '1']).default('0'),
 });
@@ -34,6 +49,16 @@ export interface AppConfig {
   anthropicModel: string;
   ms: { clientId: string; clientSecret: string; tenant: string };
   mailTlsInsecure: boolean;
+  trustProxy: false | number | string;
+}
+
+function parseTrustProxy(value: string): false | number | string {
+  if (value === 'false' || value === '0') return false;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value
+    .split(',')
+    .map((p) => p.trim())
+    .join(',');
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -56,5 +81,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     anthropicModel: e.ANTHROPIC_MODEL,
     ms: { clientId: e.MS_CLIENT_ID, clientSecret: e.MS_CLIENT_SECRET, tenant: e.MS_TENANT },
     mailTlsInsecure: e.MAIL_TLS_INSECURE === '1',
+    trustProxy: parseTrustProxy(e.TRUST_PROXY),
   };
 }
