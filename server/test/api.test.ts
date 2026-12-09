@@ -185,6 +185,45 @@ describe('API: Anmeldung und Schutz', () => {
       pass: 'SuperGeheim123',
     });
   });
+  it('Design speichern, pruefen und als Vorschau rendern', async () => {
+    const cookie = await app.login();
+    const design = {
+      brandName: 'Muster AG',
+      logo: '',
+      headerBg: '#112233',
+      headerText: '#ffffff',
+      accent: '#aa3300',
+      text: '#222222',
+      background: '#eeeeee',
+    };
+    const bad = await app.request('/api/accounts/acc-1', {
+      method: 'PATCH',
+      cookie,
+      json: { design: { ...design, accent: 'red;}' } },
+    });
+    expect(bad.status).toBe(400);
+    const svg = await app.request('/api/accounts/acc-1', {
+      method: 'PATCH',
+      cookie,
+      json: { design: { ...design, logo: 'data:image/svg+xml;base64,PHN2Zz4=' } },
+    });
+    expect(svg.status).toBe(400);
+    const ok = await app.request('/api/accounts/acc-1', { method: 'PATCH', cookie, json: { design } });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).account.design).toEqual(design);
+    const preview = await app.request('/api/accounts/acc-1/preview', {
+      method: 'POST',
+      cookie,
+      json: { body: '# Hallo\n\nText' },
+    });
+    expect(preview.status).toBe(200);
+    const { html } = await preview.json();
+    expect(html).toContain('Muster AG');
+    expect(html).toContain('background:#112233');
+    const reset = await app.request('/api/accounts/acc-1', { method: 'PATCH', cookie, json: { design: null } });
+    expect((await reset.json()).account.design).toBeNull();
+  });
+
   it('Senden: fehlendes oder mehrfaches payload-Feld ergibt 400', async () => {
     // Nutzt das Konto aus dem vorherigen Test; der Fehler tritt vor jedem Mailserver-Kontakt auf.
     const cookie = await app.login();
