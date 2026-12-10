@@ -17,8 +17,16 @@ import { htmlToPlainText, sanitizeMailHtml } from '../mail/sanitize.js';
 import { buildMail, sendBuiltMail, type OutgoingAttachment } from '../mail/smtp.js';
 import type { StoredAccount } from '../store.js';
 import { designSchema } from './accounts.js';
+import { findUnanswered } from '../mail/followup.js';
 
 const MAX_OUTGOING_BYTES = 25 * 1024 * 1024;
+
+const followupQuery = z.object({
+  /** Erst nach so vielen Tagen ohne Antwort nachfassen. */
+  days: z.coerce.number().int().min(1).max(60).default(5),
+  /** So weit zurueck werden gesendete Mails betrachtet. */
+  within: z.coerce.number().int().min(7).max(180).default(60),
+});
 
 const previewSchema = z.object({
   body: z.string().max(500_000),
@@ -139,6 +147,28 @@ export function mailRoutes(ctx: AppContext): Router {
   router.get('/folders', async (req, res) => {
     const acc = account(req);
     res.json({ folders: await mailCall(() => ctx.imap.listFolders(acc)) });
+  });
+
+  // Nachfassen: gesendete Mails ohne Antwort. Liest nur Kopfdaten aus Gesendet und Posteingang.
+  router.get('/followups', async (req, res) => {
+    const acc = account(req);
+    const q = followupQuery.parse(req.query);
+    const now = new Date();
+    const src = await mailCall(() => ctx.imap.followupSources(acc, q.within, now));
+    const items = findUnanswered(src.sent, src.received, {
+      ownEmail: acc.email,
+      minDays: q.days,
+      now,
+      dismissed: ctx.store.dismissedFollowups(acc.id),
+    });
+    res.json({ sentFolder: src.sentFolder, items: items.slice(0, 100) });
+  });
+
+  router.post('/followups/dismiss', (req, res) => {
+    const acc = account(req);
+    const body = z.object({ messageId: z.string().min(3).max(998) }).parse(req.body);
+    ctx.store.dismissFollowup(acc.id, body.messageId);
+    res.json({ ok: true });
   });
 
   router.get('/messages', async (req, res) => {

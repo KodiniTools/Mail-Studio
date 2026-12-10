@@ -343,6 +343,27 @@ async function main(): Promise<void> {
       'Antwort gesendet: Umschlag, Kopfzeilen, Anhang mit Umlaut, Ablage in Gesendet, Original als beantwortet markiert',
     );
 
+    // Nachfassen: die eben gesendete Mail ist zu jung; mit 0 Tagen waere sie dabei, aber das erlaubt die API nicht.
+    const follow = await api(`/api/accounts/${id}/followups?days=1`);
+    assert.equal(follow.status, 200, follow.text);
+    assert.equal(follow.json.sentFolder, 'Sent');
+    assert.ok(Array.isArray(follow.json.items));
+    assert.equal(
+      follow.json.items.some((i: any) => i.subject.includes('Offerte')),
+      false,
+      'frisch gesendete Mail darf noch nicht zum Nachfassen erscheinen',
+    );
+    assert.equal((await api(`/api/accounts/${id}/followups?days=0`)).status, 400);
+    const sources = await app.ctx.imap.followupSources(
+      app.ctx.store.getAccount(id)!,
+      30,
+      new Date(Date.now() + 10 * 86_400_000),
+    );
+    const mine = sources.sent.find((m) => m.subject.includes('Offerte'));
+    assert.ok(mine?.messageId, 'gesendete Mail mit Message-ID gefunden');
+    assert.ok(mine.refs.length > 0, 'Antwort verweist per In-Reply-To/References auf das Original');
+    step('Nachfassen: Gesendet und Posteingang per Kopfdaten gelesen, frische Mail noch nicht gelistet');
+
     const fwd = new FormData();
     fwd.set(
       'payload',
