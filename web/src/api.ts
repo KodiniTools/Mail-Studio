@@ -3,6 +3,9 @@ import type {
   AiRequest,
   AiResponse,
   DigestResponse,
+  Invoice,
+  InvoiceExtractResponse,
+  InvoiceInput,
   Folder,
   MailDesign,
   MeResponse,
@@ -173,6 +176,19 @@ export const api = {
 
   ai: (input: AiRequest, signal?: AbortSignal) =>
     request<AiResponse>('ai/process', { method: 'POST', json: input, signal, timeoutMs: 150_000 }),
+  /** Zahlungsangaben aus Mail und Anhaengen auslesen (speichert nichts). */
+  extractInvoice: (accountId: string, folder: string, uid: number, signal?: AbortSignal) =>
+    request<InvoiceExtractResponse>('ai/invoice', {
+      method: 'POST',
+      json: { accountId, folder, uid },
+      signal,
+      timeoutMs: 150_000,
+    }),
+  invoices: (signal?: AbortSignal) => request<{ invoices: Invoice[] }>('invoices', { signal }),
+  saveInvoice: (input: InvoiceInput) => request<{ invoice: Invoice }>('invoices', { method: 'POST', json: input }),
+  setInvoiceStatus: (id: string, status: Invoice['status']) =>
+    request<{ invoice: Invoice }>(`invoices/${enc(id)}`, { method: 'PATCH', json: { status } }),
+  deleteInvoice: (id: string) => request<{ ok: true }>(`invoices/${enc(id)}`, { method: 'DELETE' }),
   /** Ueberblick ueber ungelesene Mails; Claude braucht bei 30 Mails laenger als bei einer. */
   digest: (accountId: string, folder: string, limit: number, signal?: AbortSignal) =>
     request<DigestResponse>('ai/digest', {

@@ -151,6 +151,60 @@ export interface DigestResponse {
   items: DigestItem[];
 }
 
+export interface InvoiceWarning {
+  level: 'danger' | 'warn';
+  text: string;
+}
+
+/** Von Claude ausgelesene Zahlungsangaben, vom Server geprueft. */
+export interface InvoiceExtraction {
+  isInvoice: boolean;
+  creditor: string;
+  creditorCountry: string;
+  amount: number | null;
+  currency: string;
+  iban: string;
+  ibansFound: { iban: string; source: 'mail' | 'anhang' }[];
+  reference: string;
+  dueDate: string;
+  invoiceNumber: string;
+  suspicious: boolean;
+  suspiciousReason: string;
+}
+
+export interface InvoiceExtractResponse {
+  invoice: InvoiceExtraction;
+  warnings: InvoiceWarning[];
+  sender: { name: string; address: string };
+  subject: string;
+  usedAttachments: string[];
+  skippedAttachments: { filename: string; reason: string }[];
+  /** Ist diese Mail schon in der Liste, deren id. */
+  savedId: string | null;
+}
+
+export interface Invoice {
+  id: string;
+  accountId: string;
+  folder: string;
+  uid: number;
+  sender: { name: string; address: string };
+  subject: string;
+  creditor: string;
+  amount: number | null;
+  currency: string;
+  iban: string;
+  reference: string;
+  dueDate: string;
+  invoiceNumber: string;
+  warnings: InvoiceWarning[];
+  status: 'open' | 'paid';
+  createdAt: string;
+  paidAt?: string;
+}
+
+export type InvoiceInput = Omit<Invoice, 'id' | 'status' | 'createdAt' | 'paidAt'>;
+
 export type ComposeMode = 'new' | 'reply' | 'forward';
 
 export interface ComposeDraft {

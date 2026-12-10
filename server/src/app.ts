@@ -10,6 +10,7 @@ import type { ImapService, MailAuth } from './mail/imap.js';
 import type { MicrosoftOAuth } from './mail/oauthMicrosoft.js';
 import { accountRoutes } from './routes/accounts.js';
 import { aiRoutes } from './routes/ai.js';
+import { invoiceRoutes } from './routes/invoices.js';
 import { authRoutes } from './routes/auth.js';
 import { mailRoutes } from './routes/mail.js';
 import { oauthRoutes } from './routes/oauth.js';
@@ -74,6 +75,7 @@ export function createApp(ctx: AppContext): Express {
   app.use('/api/accounts', auth, accountRoutes(ctx));
   app.use('/api/accounts/:id', auth, mailRoutes(ctx));
   app.use('/api/ai', auth, aiRoutes(ctx));
+  app.use('/api/invoices', auth, invoiceRoutes(ctx));
 
   app.use('/api', (_req, _res, next) => {
     next(new HttpError(404, 'Unbekannter API-Pfad.'));

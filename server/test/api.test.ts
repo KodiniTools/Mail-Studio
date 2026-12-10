@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { simpleParser } from 'mailparser';
 import { PASSWORD, startTestApp, type TestApp } from './helpers.js';
 
 let app: TestApp;
@@ -379,5 +380,147 @@ describe('API: Sammel-Aktionen', () => {
       trash.mockRestore();
       app.ctx.store.deleteAccount('acc-bulk');
     }
+  });
+});
+
+describe('API: Rechnungen', () => {
+  const stored = () => ({
+    id: 'acc-inv',
+    label: 'Rechnungen',
+    email: 'ich@b.ch',
+    fromName: 'Ich',
+    signature: '',
+    provider: 'imap' as const,
+    user: 'ich@b.ch',
+    imap: { host: 'imap.b.ch', port: 993, secure: true },
+    smtp: { host: 'smtp.b.ch', port: 465, secure: true },
+    secretEnc: app.ctx.store.encryptSecret({ type: 'password', pass: 'x' }),
+    createdAt: new Date().toISOString(),
+  });
+
+  const raw = (iban: string) =>
+    [
+      'From: Muster AG <rechnung@muster.ch>',
+      'To: ich@b.ch',
+      'Subject: Rechnung R-1',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      `Bitte CHF 120.00 auf ${iban} bis 31.12.2026 ueberweisen.`,
+    ].join('\r\n');
+
+  const answer = (iban: string) =>
+    JSON.stringify({
+      rechnung: true,
+      glaeubiger: 'Muster AG',
+      land_glaeubiger: 'CH',
+      betrag: 120,
+      waehrung: 'CHF',
+      iban,
+      ibans_gefunden: [{ iban, quelle: 'mail' }],
+      referenz: '',
+      faellig: '2026-12-31',
+      rechnungsnummer: 'R-1',
+      verdacht: false,
+    });
+
+  it('liest aus, speichert, warnt bei geaenderter IBAN, markiert bezahlt und loescht', async () => {
+    app.ctx.store.saveAccount(stored());
+    const cookie = await app.login();
+    const getMessage = vi.spyOn(app.ctx.imap, 'getMessage');
+    try {
+      getMessage.mockResolvedValueOnce({
+        parsed: await simpleParser(raw('CH9300762011623852957')),
+        flags: new Set(),
+        size: 300,
+      });
+      app.ai.reply = answer('CH9300762011623852957');
+      const first = await app.request('/api/ai/invoice', {
+        method: 'POST',
+        cookie,
+        json: { accountId: 'acc-inv', folder: 'INBOX', uid: 7 },
+      });
+      expect(first.status).toBe(200);
+      const r1 = (await first.json()) as {
+        invoice: { iban: string; amount: number };
+        warnings: unknown[];
+        sender: { address: string };
+        savedId: string | null;
+      };
+      expect(r1.invoice).toMatchObject({ iban: 'CH9300762011623852957', amount: 120 });
+      expect(r1.warnings).toEqual([]);
+      expect(r1.sender.address).toBe('rechnung@muster.ch');
+      expect(r1.savedId).toBeNull();
+
+      const save = (uid: number, iban: string) =>
+        app.request('/api/invoices', {
+          method: 'POST',
+          cookie,
+          json: {
+            accountId: 'acc-inv',
+            folder: 'INBOX',
+            uid,
+            sender: { name: 'Muster AG', address: 'rechnung@muster.ch' },
+            subject: 'Rechnung R-1',
+            creditor: 'Muster AG',
+            amount: 120,
+            currency: 'chf',
+            iban,
+            reference: '',
+            dueDate: '2026-12-31',
+            invoiceNumber: 'R-1',
+            warnings: [],
+          },
+        });
+      const saved = await save(7, 'CH93 0076 2011 6238 5295 7');
+      expect(saved.status).toBe(201);
+      const inv = ((await saved.json()) as { invoice: { id: string; currency: string; status: string } }).invoice;
+      expect(inv).toMatchObject({ currency: 'CHF', status: 'open' });
+      // Dieselbe Mail erneut speichern ersetzt den Eintrag.
+      expect((await save(7, 'CH9300762011623852957')).status).toBe(200);
+      expect(app.ctx.store.listInvoices()).toHaveLength(1);
+
+      // Spaetere Rechnung desselben Absenders mit anderer IBAN: Warnung beim Auslesen.
+      getMessage.mockResolvedValueOnce({
+        parsed: await simpleParser(raw('DE89370400440532013000')),
+        flags: new Set(),
+        size: 300,
+      });
+      app.ai.reply = answer('DE89370400440532013000');
+      const second = await app.request('/api/ai/invoice', {
+        method: 'POST',
+        cookie,
+        json: { accountId: 'acc-inv', folder: 'INBOX', uid: 8 },
+      });
+      const r2 = (await second.json()) as { warnings: { level: string; text: string }[] };
+      expect(r2.warnings.some((w) => w.level === 'danger' && w.text.includes('andere IBAN'))).toBe(true);
+      // Auch ohne Warnungen vom Browser prueft der Server beim Speichern selbst.
+      const saved2 = (await (await save(8, 'DE89370400440532013000')).json()) as {
+        invoice: { warnings: { text: string }[] };
+      };
+      expect(saved2.invoice.warnings.map((w) => w.text).join()).toContain('andere IBAN');
+
+      expect((await save(9, 'kein-iban')).status).toBe(400);
+
+      const paid = await app.request(`/api/invoices/${inv.id}`, { method: 'PATCH', cookie, json: { status: 'paid' } });
+      expect(((await paid.json()) as { invoice: { status: string; paidAt?: string } }).invoice).toMatchObject({
+        status: 'paid',
+        paidAt: expect.any(String) as string,
+      });
+      const list = (await (await app.request('/api/invoices', { cookie })).json()) as { invoices: unknown[] };
+      expect(list.invoices).toHaveLength(2);
+      expect((await app.request(`/api/invoices/${inv.id}`, { method: 'DELETE', cookie })).status).toBe(200);
+      expect((await app.request(`/api/invoices/${inv.id}`, { method: 'DELETE', cookie })).status).toBe(404);
+
+      // Konto entfernen nimmt seine Rechnungen mit.
+      app.ctx.store.deleteAccount('acc-inv');
+      expect(app.ctx.store.listInvoices()).toEqual([]);
+    } finally {
+      getMessage.mockRestore();
+      app.ai.reply = 'KI-Antwort';
+    }
+  });
+
+  it('Rechnungen nur mit Sitzung', async () => {
+    expect((await app.request('/api/invoices')).status).toBe(401);
   });
 });

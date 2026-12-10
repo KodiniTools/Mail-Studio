@@ -15,6 +15,7 @@ Privater Web-Mailclient für den eigenen VPS: mehrere Postfächer verbinden, E-M
 | Anhänge | PDF, Bilder und Textdateien öffnen direkt in der App, alles andere als Download |
 | Claude | Zusammenfassen, Antwort entwerfen, neue Mail aus Stichworten schreiben, überarbeiten, übersetzen, Anhänge auswerten (PDF, Bilder, Text). Claude sendet nie selbst |
 | Überblick | Sortiert die neuesten ungelesenen Mails eines Ordners nach „Braucht eine Antwort“, „Zu erledigen“, „Zur Kenntnis“ und „Werbung“, mit Warnung bei Betrugsverdacht. Die Mails bleiben ungelesen |
+| Rechnungen | „Rechnung auslesen“ holt Betrag, IBAN, Referenz und Fälligkeit aus Mail und PDF (auch QR-Rechnung) in die Liste „Zu zahlen“. Warnt bei falscher Prüfziffer, mehreren IBAN, und wenn ein Absender plötzlich eine andere IBAN nennt als bei früheren Rechnungen |
 | Senden | Neu, Antworten, Allen antworten, Weiterleiten (mit Original-Anhängen), eigene Anhänge bis 25 MB |
 | Zugang | Passwort + 6-stelliger Code (TOTP), Sitzung als HttpOnly-Cookie |
 
@@ -150,6 +151,7 @@ pm2 restart mail-studio --update-env
 - **Anhänge** liefert der Server immer als Download ohne Typ aus. Die Vorschau erzeugt das Frontend nur für PDF, PNG/JPEG/GIF/WebP und Text. HTML und SVG werden nie gerendert.
 - **Claude:** Mailinhalte gelten im Prompt als Daten, nicht als Anweisungen. Claude hat keine Werkzeuge und kann nichts senden. Anhänge gehen nur an die API, wenn „Anhänge mitschicken“ oder „Anhänge auswerten“ gewählt ist.
 - **Überblick:** überträgt nur den Textteil von höchstens 30 ungelesenen Mails (je bis 1500 Zeichen), nie Anhänge. Absender, Betreff und Datum in der Ergebnisliste stammen vom Mailserver, nicht aus der Antwort von Claude. Kosten mit Claude Sonnet etwa 3 US-Cent pro Überblick mit 15 Mails.
+- **Rechnungen:** Die Liste „Zu zahlen“ liegt in `server/data/store.json` (Rechte `600`). IBAN-Prüfziffer, Vergleich mit früheren IBAN desselben Absenders und QR-Referenz prüft der Server selbst, nicht Claude. Die App zahlt nichts, sie zeigt nur an.
 - **Datenschutz:** Was an Claude geschickt wird (Mailtext, gewählte Anhänge), verlässt den VPS Richtung Anthropic-API. Alles andere bleibt zwischen Browser, VPS und Mailanbieter.
 
 ## Tests und Codequalität
@@ -180,7 +182,8 @@ server/src
   mail/oauthMicrosoft.ts         Microsoft-Anmeldung, Token-Erneuerung
   ai/claude.ts                   Prompt-Aufbau, Auswahl der Anhänge, API-Aufruf
   ai/digest.ts                   Überblick: Prompt und Prüfung der Antwort
-  routes/                        auth, accounts, mail, ai, oauth
+  ai/invoice.ts                  Rechnungen: Prompt, IBAN-Prüfung, Warnungen
+  routes/                        auth, accounts, mail, ai, invoices, oauth
   cli/setup.ts                   npm run setup
 web/src
   api.ts, types.ts, utils.ts     API-Client mit Timeout/Abbruch, Typen, Hilfsfunktionen
