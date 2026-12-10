@@ -100,6 +100,27 @@ export interface MessageDetail {
 export interface Features {
   ai: boolean;
   microsoft: boolean;
+  /** Google Drive ist auf dem Server eingerichtet (verbunden sein muss es noch nicht). */
+  drive: boolean;
+}
+
+export interface DriveStatus {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  root: string;
+  recentFolders: string[];
+}
+
+export interface DriveSuggestion {
+  folder: string;
+  files: { index: number; name: string }[];
+  byClaude: boolean;
+}
+
+export interface DriveSaveResult {
+  folder: string;
+  files: { index: number; id: string; name: string; webViewLink: string }[];
 }
 
 export interface MeResponse {

@@ -37,7 +37,10 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
-export async function startTestApp(env: Record<string, string> = {}): Promise<TestApp> {
+export async function startTestApp(
+  env: Record<string, string> = {},
+  opts: { driveFetch?: typeof fetch } = {},
+): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mail-studio-test-'));
   const config = loadConfig({
     APP_BASE_URL: 'http://localhost:3090',
@@ -48,7 +51,7 @@ export async function startTestApp(env: Record<string, string> = {}): Promise<Te
     ...env,
   });
   const ai = new FakeAi();
-  const ctx = createContext(config, { ai });
+  const ctx = createContext(config, { ai, driveFetch: opts.driveFetch });
   const totpSecret = generateTotpSecret();
   ctx.store.setAuth({
     passwordHash: hashPassword(PASSWORD),

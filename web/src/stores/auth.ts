@@ -7,7 +7,7 @@ export const useAuthStore = defineStore('auth', () => {
   const checked = ref(false);
   const authenticated = ref(false);
   const setupDone = ref(true);
-  const features = ref<Features>({ ai: false, microsoft: false });
+  const features = ref<Features>({ ai: false, microsoft: false, drive: false });
 
   async function refresh(): Promise<void> {
     try {

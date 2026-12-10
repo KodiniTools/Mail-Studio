@@ -3,6 +3,9 @@ import type {
   AiRequest,
   AiResponse,
   DigestResponse,
+  DriveSaveResult,
+  DriveStatus,
+  DriveSuggestion,
   EventsResponse,
   FollowupResponse,
   Invoice,
@@ -174,6 +177,24 @@ export const api = {
     request<FollowupResponse>(`accounts/${enc(id)}/followups?days=${days}`, { signal, timeoutMs: 120_000 }),
   dismissFollowup: (id: string, messageId: string) =>
     request<{ ok: true }>(`accounts/${enc(id)}/followups/dismiss`, { method: 'POST', json: { messageId } }),
+  driveStatus: (signal?: AbortSignal) => request<DriveStatus>('drive/status', { signal }),
+  driveStartUrl: () => `${API_BASE}oauth/google/start`,
+  driveDisconnect: () => request<{ ok: true }>('drive', { method: 'DELETE' }),
+  driveSuggest: (accountId: string, folder: string, uid: number, signal?: AbortSignal) =>
+    request<DriveSuggestion>('drive/suggest', {
+      method: 'POST',
+      json: { accountId, folder, uid },
+      signal,
+      timeoutMs: 120_000,
+    }),
+  /** Laedt die Anhaenge vom Mailserver und weiter nach Google Drive; grosse Dateien brauchen Zeit. */
+  driveSave: (input: {
+    accountId: string;
+    folder: string;
+    uid: number;
+    path: string;
+    items: { index: number; name: string }[];
+  }) => request<DriveSaveResult>('drive/save', { method: 'POST', json: input, timeoutMs: 170_000 }),
   send: (id: string, payload: unknown, files: File[]) => {
     const form = new FormData();
     form.set('payload', JSON.stringify(payload));

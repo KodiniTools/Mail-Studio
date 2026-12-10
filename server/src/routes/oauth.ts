@@ -9,7 +9,7 @@ import type { StoredAccount } from '../store.js';
 
 export function oauthRoutes(ctx: AppContext): Router {
   const router = Router();
-  const { store, config, msOauth } = ctx;
+  const { store, config, msOauth, drive } = ctx;
 
   const appUrl = (params: Record<string, string>): string => {
     const base = config.baseUrl.href.endsWith('/') ? config.baseUrl.href : `${config.baseUrl.href}/`;
@@ -75,6 +75,29 @@ export function oauthRoutes(ctx: AppContext): Router {
       const msg = err instanceof HttpError ? err.message : 'Unerwarteter Fehler bei der Microsoft-Anmeldung.';
       if (!(err instanceof HttpError)) console.error('[oauth]', err);
       res.redirect(appUrl({ ms: 'error', msg }));
+    }
+  });
+
+  // Google Drive verbinden (eine Verbindung fuer die ganze App).
+  router.get('/google/start', requireAuth(config, store), (_req, res) => {
+    res.redirect(drive.start());
+  });
+
+  router.get('/google/callback', async (req, res) => {
+    const { state, code, error } = req.query;
+    try {
+      if (typeof error === 'string') {
+        throw new HttpError(400, error === 'access_denied' ? 'Zugriff auf Google Drive abgelehnt.' : error);
+      }
+      if (typeof state !== 'string' || typeof code !== 'string') {
+        throw new HttpError(400, 'Unvollstaendige Antwort von Google.');
+      }
+      const result = await drive.finish(state, code);
+      res.redirect(appUrl({ drive: 'ok', msg: result.email }));
+    } catch (err) {
+      const msg = err instanceof HttpError ? err.message : 'Unerwarteter Fehler bei der Google-Anmeldung.';
+      if (!(err instanceof HttpError)) console.error('[oauth/google]', err);
+      res.redirect(appUrl({ drive: 'error', msg }));
     }
   });
 

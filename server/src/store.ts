@@ -75,6 +75,17 @@ interface StoreFile {
   invoices?: StoredInvoice[];
   /** Beim Nachfassen als erledigt markiert: "kontoId\u0000Message-ID". Fehlt in aelteren Dateien. */
   followupDismissed?: string[];
+  /** Verbindung zu Google Drive (eine fuer die ganze App). */
+  drive?: DriveConnection | null;
+  /** Zuletzt genutzte Drive-Ordner, damit Claude gleich sortiert. Neueste zuerst. */
+  driveRecentFolders?: string[];
+}
+
+export interface DriveConnection {
+  email: string;
+  /** Refresh-Token, AES-256-GCM-verschluesselt. */
+  refreshTokenEnc: string;
+  connectedAt: string;
 }
 
 /** Obergrenze der erledigten Nachfass-Eintraege; die aeltesten fallen weg. */
@@ -107,6 +118,8 @@ export class Store {
       accounts: raw.accounts,
       invoices: Array.isArray(raw.invoices) ? raw.invoices : [],
       followupDismissed: Array.isArray(raw.followupDismissed) ? raw.followupDismissed : [],
+      drive: raw.drive ?? null,
+      driveRecentFolders: Array.isArray(raw.driveRecentFolders) ? raw.driveRecentFolders : [],
     };
   }
 
@@ -203,6 +216,31 @@ export class Store {
     if (list.includes(key)) return;
     list.push(key);
     if (list.length > MAX_DISMISSED) list.splice(0, list.length - MAX_DISMISSED);
+    this.persist();
+  }
+
+  getDrive(): DriveConnection | null {
+    return this.data.drive ? { ...this.data.drive } : null;
+  }
+
+  setDrive(drive: DriveConnection): void {
+    this.data.drive = { ...drive };
+    this.persist();
+  }
+
+  clearDrive(): void {
+    this.data.drive = null;
+    this.persist();
+  }
+
+  driveRecentFolders(): string[] {
+    return [...(this.data.driveRecentFolders ?? [])];
+  }
+
+  /** Merkt sich einen genutzten Ordner (hoechstens 40, neueste zuerst). */
+  rememberDriveFolder(path: string): void {
+    const list = (this.data.driveRecentFolders ?? []).filter((p) => p !== path);
+    this.data.driveRecentFolders = [path, ...list].slice(0, 40);
     this.persist();
   }
 
