@@ -17,6 +17,7 @@ Privater Web-Mailclient für den eigenen VPS: mehrere Postfächer verbinden, E-M
 | Überblick | Sortiert die neuesten ungelesenen Mails eines Ordners nach „Braucht eine Antwort“, „Zu erledigen“, „Zur Kenntnis“ und „Werbung“, mit Warnung bei Betrugsverdacht. Die Mails bleiben ungelesen |
 | Rechnungen | „Rechnung auslesen“ holt Betrag, IBAN, Referenz und Fälligkeit aus Mail und PDF (auch QR-Rechnung) in die Liste „Zu zahlen“. Warnt bei falscher Prüfziffer, mehreren IBAN, und wenn ein Absender plötzlich eine andere IBAN nennt als bei früheren Rechnungen |
 | Termine | „Termine und Fristen“ sucht Termine und Fristen in Mail und Anhang. „In Kalender“ lädt eine .ics-Datei für Outlook, Apple oder Google Kalender, mit Erinnerung. Auch für die Fälligkeit offener Rechnungen |
+| Nachfassen | Listet gesendete Mails der letzten 60 Tage, auf die seit 3/5/7/14 Tagen keine Antwort kam. „Erinnerung entwerfen“ öffnet eine von Claude vorformulierte Nachfass-Mail an dieselben Empfänger, „Erledigt“ blendet eine Mail dauerhaft aus |
 | Senden | Neu, Antworten, Allen antworten, Weiterleiten (mit Original-Anhängen), eigene Anhänge bis 25 MB |
 | Zugang | Passwort + 6-stelliger Code (TOTP), Sitzung als HttpOnly-Cookie |
 
@@ -180,6 +181,7 @@ server/src
   mail/imap.ts                   Verbindungen, Ordner, Listen, Nachrichten, Verschieben
   mail/smtp.ts                   MIME-Aufbau und Versand
   mail/sanitize.ts               Bereinigung von Mail-HTML
+  mail/followup.ts               Nachfassen: welche gesendete Mail als unbeantwortet gilt
   mail/oauthMicrosoft.ts         Microsoft-Anmeldung, Token-Erneuerung
   ai/claude.ts                   Prompt-Aufbau, Auswahl der Anhänge, API-Aufruf
   ai/digest.ts                   Überblick: Prompt und Prüfung der Antwort

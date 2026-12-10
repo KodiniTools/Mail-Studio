@@ -193,6 +193,23 @@ export function replyDraft(msg: MessageDetail, ctx: ComposeContext, all: boolean
   };
 }
 
+/**
+ * Nachfass-Mail zu einer eigenen gesendeten Mail: geht an dieselben Empfaenger,
+ * im selben Verlauf (In-Reply-To auf die eigene Mail).
+ */
+export function followupDraft(msg: MessageDetail, ctx: ComposeContext, body = ''): ComposeDraft {
+  const own = ctx.ownEmail.toLowerCase();
+  const pick = (list: Address[]): string[] =>
+    list.map((a) => a.address).filter((a, i, all) => a.toLowerCase() !== own && all.indexOf(a) === i);
+  const to = pick(msg.to);
+  const cc = pick(msg.cc).filter((a) => !to.includes(a));
+  return {
+    ...replyDraft(msg, ctx, false, body),
+    to: to.join(', '),
+    cc: cc.join(', '),
+  };
+}
+
 export function forwardDraft(msg: MessageDetail, ctx: ComposeContext): ComposeDraft {
   const header = [
     '---------- Weitergeleitete Nachricht ----------',

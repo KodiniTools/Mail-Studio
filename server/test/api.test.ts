@@ -575,3 +575,63 @@ describe('API: Termine und Fristen', () => {
     }
   });
 });
+
+describe('API: Nachfassen', () => {
+  it('listet offene Mails und blendet erledigte dauerhaft aus', async () => {
+    app.ctx.store.saveAccount({
+      id: 'acc-fu',
+      label: 'Nachfassen',
+      email: 'ich@b.ch',
+      fromName: '',
+      signature: '',
+      provider: 'imap',
+      user: 'ich@b.ch',
+      imap: { host: 'imap.b.ch', port: 993, secure: true },
+      smtp: { host: 'smtp.b.ch', port: 465, secure: true },
+      secretEnc: app.ctx.store.encryptSecret({ type: 'password', pass: 'x' }),
+      createdAt: new Date().toISOString(),
+    });
+    const cookie = await app.login();
+    const old = new Date(Date.now() - 9 * 86_400_000).toISOString();
+    const sources = vi.spyOn(app.ctx.imap, 'followupSources').mockResolvedValue({
+      sentFolder: 'Sent',
+      sent: [
+        {
+          uid: 4,
+          messageId: '<x@me>',
+          subject: 'Offerte',
+          date: old,
+          to: [{ name: '', address: 'p@firma.ch' }],
+          cc: [],
+          refs: [],
+        },
+      ],
+      received: [],
+    });
+    try {
+      const list = async () =>
+        (await (await app.request('/api/accounts/acc-fu/followups?days=7', { cookie })).json()) as {
+          sentFolder: string;
+          items: { messageId: string; daysWaiting: number }[];
+        };
+      const first = await list();
+      expect(first.sentFolder).toBe('Sent');
+      expect(first.items).toEqual([expect.objectContaining({ messageId: '<x@me>', daysWaiting: 9 })]);
+      expect(sources).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acc-fu' }), 60, expect.any(Date));
+
+      const dismiss = await app.request('/api/accounts/acc-fu/followups/dismiss', {
+        method: 'POST',
+        cookie,
+        json: { messageId: '<x@me>' },
+      });
+      expect(dismiss.status).toBe(200);
+      expect((await list()).items).toEqual([]);
+      expect((await app.request('/api/accounts/acc-fu/followups?days=99', { cookie })).status).toBe(400);
+
+      app.ctx.store.deleteAccount('acc-fu');
+      expect(app.ctx.store.dismissedFollowups('acc-fu').size).toBe(0);
+    } finally {
+      sources.mockRestore();
+    }
+  });
+});

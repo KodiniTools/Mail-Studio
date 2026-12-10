@@ -108,7 +108,7 @@ export interface MeResponse {
   features: Features;
 }
 
-export type AiAction = 'summarize' | 'reply' | 'rewrite' | 'translate' | 'attachments' | 'compose';
+export type AiAction = 'summarize' | 'reply' | 'rewrite' | 'translate' | 'attachments' | 'compose' | 'followup';
 
 export interface AiRequest {
   action: AiAction;
@@ -220,6 +220,23 @@ export interface EventsResponse {
   events: MailEvent[];
   subject: string;
   usedAttachments: string[];
+}
+
+/** Gesendete Mail ohne Antwort. */
+export interface FollowupItem {
+  uid: number;
+  messageId: string;
+  subject: string;
+  date: string;
+  to: Address[];
+  cc: Address[];
+  daysWaiting: number;
+}
+
+export interface FollowupResponse {
+  /** null = kein Gesendet-Ordner gefunden. */
+  sentFolder: string | null;
+  items: FollowupItem[];
 }
 
 export type ComposeMode = 'new' | 'reply' | 'forward';

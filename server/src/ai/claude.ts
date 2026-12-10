@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { HttpError } from '../errors.js';
 
-export const AI_ACTIONS = ['summarize', 'reply', 'rewrite', 'translate', 'attachments', 'compose'] as const;
+export const AI_ACTIONS = ['summarize', 'reply', 'rewrite', 'translate', 'attachments', 'compose', 'followup'] as const;
 export type AiAction = (typeof AI_ACTIONS)[number];
 
 export interface AiInput {
@@ -239,6 +239,17 @@ export function buildPrompt(
         'Keine Signatur mit Kontaktdaten anfuegen, die wird automatisch ergaenzt.',
         draft ? 'In <draft> steht ein bestehender Entwurf, den du weiterentwickeln sollst.' : '',
       ].join(' ');
+      break;
+    case 'followup':
+      if (!mail) throw new HttpError(400, 'Zum Nachfassen wird die gesendete E-Mail benoetigt.');
+      task = [
+        `Die E-Mail in <email> habe ich (${who}) geschrieben; bisher kam keine Antwort.`,
+        'Schreibe eine kurze, freundliche Nachfass-Mail an dieselben Empfaenger: Bezug auf meine Mail nehmen, das Anliegen in einem Satz wiederholen, hoeflich um Rueckmeldung bitten, nicht vorwurfsvoll.',
+        language ? `Sprache: ${language}.` : 'Sprache: dieselbe wie meine E-Mail.',
+        'Mit Anrede und Grussformel, ohne Signatur mit Kontaktdaten, ohne Betreffzeile. Hoechstens 80 Woerter.',
+        instruction ? 'Beachte zusaetzlich die Vorgabe in <instruction>.' : '',
+      ].join(' ');
+      maxTokens = 800;
       break;
     default: {
       const never: never = input.action;

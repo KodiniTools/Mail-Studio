@@ -8,6 +8,7 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
     { path: '/', name: 'mail', component: () => import('./views/MailView.vue') },
     { path: '/invoices', name: 'invoices', component: () => import('./views/InvoicesView.vue') },
+    { path: '/followups', name: 'followups', component: () => import('./views/FollowupsView.vue') },
     { path: '/accounts', name: 'accounts', component: () => import('./views/AccountsView.vue') },
     { path: '/:rest(.*)*', redirect: '/' },
   ],

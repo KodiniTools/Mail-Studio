@@ -3,6 +3,7 @@ import { simpleParser, type ParsedMail } from 'mailparser';
 import { HttpError } from '../errors.js';
 import { MessageCache } from './messageCache.js';
 import type { ServerEndpoint, StoredAccount } from '../store.js';
+import { parseMessageIds, type ReceivedMail, type SentMail } from './followup.js';
 
 export type MailAuth = { user: string; pass: string } | { user: string; accessToken: string };
 
@@ -413,6 +414,61 @@ export class ImapService {
       }
       return { total: all.length, items };
     });
+  }
+
+  /**
+   * Gesendete und empfangene Mails der letzten sinceDays Tage fuer das Nachfassen:
+   * nur Kopfdaten (Umschlag und References), keine Inhalte.
+   */
+  async followupSources(
+    account: StoredAccount,
+    sinceDays: number,
+    now: Date = new Date(),
+  ): Promise<{ sentFolder: string | null; sent: SentMail[]; received: ReceivedMail[] }> {
+    const { sent: sentFolder } = await this.special(account);
+    if (!sentFolder) return { sentFolder: null, sent: [], received: [] };
+    const since = new Date(now.getTime() - sinceDays * 24 * 60 * 60 * 1000);
+    const fields = { uid: true, envelope: true, internalDate: true, headers: ['references'] };
+
+    const collect = async <T>(folder: string, max: number, map: (msg: FetchMessageObject) => T): Promise<T[]> =>
+      this.withMailbox(account, folder, async (client) => {
+        const found = await client.search({ since, deleted: false }, { uid: true });
+        const uids = (found || [])
+          .slice()
+          .sort((a, b) => b - a)
+          .slice(0, max);
+        const out: T[] = [];
+        if (uids.length) for await (const msg of client.fetch(uids, fields, { uid: true })) out.push(map(msg));
+        return out;
+      });
+
+    const refsOf = (msg: FetchMessageObject): string[] => [
+      ...parseMessageIds(msg.envelope?.inReplyTo),
+      ...parseMessageIds(msg.headers?.toString('utf8')),
+    ];
+    const dateOf = (msg: FetchMessageObject): string | null => {
+      const d = msg.envelope?.date ?? msg.internalDate;
+      return d ? new Date(d).toISOString() : null;
+    };
+    const addresses = (list: { name?: string; address?: string }[] | undefined) =>
+      (list ?? []).flatMap((a) => (a.address ? [{ name: a.name ?? '', address: a.address }] : []));
+
+    const sent = await collect(sentFolder, 300, (msg) => ({
+      uid: msg.uid,
+      messageId: msg.envelope?.messageId ?? null,
+      subject: msg.envelope?.subject ?? '',
+      date: dateOf(msg),
+      to: addresses(msg.envelope?.to),
+      cc: addresses(msg.envelope?.cc),
+      refs: refsOf(msg),
+    }));
+    const received = await collect('INBOX', 2000, (msg) => ({
+      from: msg.envelope?.from?.[0]?.address ?? '',
+      subject: msg.envelope?.subject ?? '',
+      date: dateOf(msg),
+      refs: refsOf(msg),
+    }));
+    return { sentFolder, sent, received };
   }
 
   private cacheKey(accountId: string, folder: string, uid: number): string {

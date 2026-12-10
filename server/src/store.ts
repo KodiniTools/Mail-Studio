@@ -73,9 +73,14 @@ interface StoreFile {
   accounts: StoredAccount[];
   /** Fehlt in aelteren Dateien. */
   invoices?: StoredInvoice[];
+  /** Beim Nachfassen als erledigt markiert: "kontoId\u0000Message-ID". Fehlt in aelteren Dateien. */
+  followupDismissed?: string[];
 }
 
-const EMPTY: StoreFile = { version: 1, auth: null, accounts: [], invoices: [] };
+/** Obergrenze der erledigten Nachfass-Eintraege; die aeltesten fallen weg. */
+export const MAX_DISMISSED = 2000;
+
+const EMPTY: StoreFile = { version: 1, auth: null, accounts: [], invoices: [], followupDismissed: [] };
 
 export class Store {
   private readonly file: string;
@@ -101,6 +106,7 @@ export class Store {
       auth: raw.auth ?? null,
       accounts: raw.accounts,
       invoices: Array.isArray(raw.invoices) ? raw.invoices : [],
+      followupDismissed: Array.isArray(raw.followupDismissed) ? raw.followupDismissed : [],
     };
   }
 
@@ -148,6 +154,7 @@ export class Store {
     if (this.data.accounts.length === before) return false;
     // Rechnungen eines entfernten Kontos verweisen auf Mails, die nicht mehr erreichbar sind.
     this.data.invoices = (this.data.invoices ?? []).filter((i) => i.accountId !== id);
+    this.data.followupDismissed = (this.data.followupDismissed ?? []).filter((k) => !k.startsWith(`${id}\u0000`));
     this.persist();
     return true;
   }
@@ -180,6 +187,23 @@ export class Store {
     this.data.invoices = next;
     this.persist();
     return true;
+  }
+
+  /** Message-IDs, die beim Nachfassen fuer dieses Konto als erledigt gelten. */
+  dismissedFollowups(accountId: string): Set<string> {
+    const prefix = `${accountId}\u0000`;
+    return new Set(
+      (this.data.followupDismissed ?? []).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)),
+    );
+  }
+
+  dismissFollowup(accountId: string, messageId: string): void {
+    const key = `${accountId}\u0000${messageId}`;
+    const list = (this.data.followupDismissed ??= []);
+    if (list.includes(key)) return;
+    list.push(key);
+    if (list.length > MAX_DISMISSED) list.splice(0, list.length - MAX_DISMISSED);
+    this.persist();
   }
 
   encryptSecret(secret: AccountSecret): string {

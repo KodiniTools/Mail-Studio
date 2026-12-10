@@ -4,6 +4,7 @@ import type {
   AiResponse,
   DigestResponse,
   EventsResponse,
+  FollowupResponse,
   Invoice,
   InvoiceExtractResponse,
   InvoiceInput,
@@ -168,6 +169,11 @@ export const api = {
       json: { folder, uids, destination },
       timeoutMs: 120_000,
     }),
+  /** Gesendete Mails ohne Antwort seit mindestens days Tagen. */
+  followups: (id: string, days: number, signal?: AbortSignal) =>
+    request<FollowupResponse>(`accounts/${enc(id)}/followups?days=${days}`, { signal, timeoutMs: 120_000 }),
+  dismissFollowup: (id: string, messageId: string) =>
+    request<{ ok: true }>(`accounts/${enc(id)}/followups/dismiss`, { method: 'POST', json: { messageId } }),
   send: (id: string, payload: unknown, files: File[]) => {
     const form = new FormData();
     form.set('payload', JSON.stringify(payload));
