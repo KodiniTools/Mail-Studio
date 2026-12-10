@@ -135,8 +135,9 @@ export function hasAttachment(node: MessageStructureObject | undefined, inRelate
   }
   if (inRelated && node.id && type.startsWith('image/')) return false;
   if (node.disposition?.toLowerCase() === 'attachment') return true;
-  const named = Boolean(node.dispositionParameters?.filename ?? node.parameters?.name);
-  return named && !type.startsWith('text/') && node.disposition?.toLowerCase() !== 'inline';
+  // Wie mailparser in der Leseansicht: jeder Nicht-Text-Teil ist ein Anhang, auch mit "inline"
+  // (iPhone und Apple Mail schicken Fotos und PDFs so) und auch ohne Dateinamen.
+  return type !== '' && !type.startsWith('text/') && !type.startsWith('multipart/');
 }
 
 function toAddress(a: { name?: string; address?: string } | undefined): AddressInfo | null {
