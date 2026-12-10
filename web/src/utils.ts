@@ -1,4 +1,4 @@
-import type { Address, ComposeDraft, MailDesign, MessageDetail } from './types';
+import type { Address, ComposeDraft, DigestCategory, DigestItem, MailDesign, MessageDetail } from './types';
 
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
@@ -76,6 +76,34 @@ export function quoteText(text: string): string {
 
 function signatureBlock(signature: string): string {
   return signature.trim() ? `\n\n-- \n${signature.trim()}` : '';
+}
+
+/** Trennt den eigenen Text von der angehaengten Signatur, damit Claude nur den Text bearbeitet. */
+export function splitSignature(text: string, signature: string): { body: string; block: string } {
+  const block = signatureBlock(signature);
+  const trimmed = text.trimEnd();
+  if (block && trimmed.endsWith(block.trimEnd())) {
+    return { body: trimmed.slice(0, trimmed.length - block.trimEnd().length).trim(), block };
+  }
+  return { body: text.trim(), block: '' };
+}
+
+export const DIGEST_LABELS: Record<DigestCategory, string> = {
+  antwort: 'Braucht eine Antwort',
+  aufgabe: 'Zu erledigen',
+  info: 'Zur Kenntnis',
+  werbung: 'Werbung und Newsletter',
+};
+
+export const DIGEST_ORDER: DigestCategory[] = ['antwort', 'aufgabe', 'info', 'werbung'];
+
+export function groupDigest(items: DigestItem[]): { category: DigestCategory; label: string; items: DigestItem[] }[] {
+  return DIGEST_ORDER.map((category) => ({
+    category,
+    label: DIGEST_LABELS[category],
+    // Verdaechtige Mails stehen in ihrer Gruppe oben.
+    items: items.filter((i) => i.category === category).sort((a, b) => Number(b.suspicious) - Number(a.suspicious)),
+  })).filter((g) => g.items.length > 0);
 }
 
 export interface ComposeContext {

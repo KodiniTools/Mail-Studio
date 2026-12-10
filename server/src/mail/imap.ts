@@ -33,6 +33,11 @@ export interface MessageSummary {
   size: number;
 }
 
+export interface UnseenText extends MessageSummary {
+  /** Textteil der Mail, gekuerzt. Anhaenge werden dafuer nicht geladen. */
+  text: string;
+}
+
 export interface MessagePage {
   total: number;
   page: number;
@@ -125,6 +130,34 @@ function hasAttachment(node: MessageStructureObject | undefined): boolean {
 function toAddress(a: { name?: string; address?: string } | undefined): AddressInfo | null {
   if (!a?.address) return null;
   return { name: a.name ?? '', address: a.address };
+}
+
+/** Sucht den Textteil einer Mail: bevorzugt text/plain, sonst text/html. */
+export function findTextPart(root: MessageStructureObject | undefined): { part: string; html: boolean } | null {
+  let plain: string | null = null;
+  let html: string | null = null;
+  const walk = (node: MessageStructureObject | undefined): void => {
+    if (!node) return;
+    if (node.childNodes?.length) {
+      node.childNodes.forEach(walk);
+      return;
+    }
+    if (node.disposition?.toLowerCase() === 'attachment') return;
+    const type = node.type?.toLowerCase();
+    // Einteilige Mails haben keine Teilnummer; der Inhalt ist dann Teil "1".
+    if (type === 'text/plain' && plain === null) plain = node.part ?? '1';
+    else if (type === 'text/html' && html === null) html = node.part ?? '1';
+  };
+  walk(root);
+  if (plain !== null) return { part: plain, html: false };
+  if (html !== null) return { part: html, html: true };
+  return null;
+}
+
+async function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  return Buffer.concat(chunks);
 }
 
 function toSummary(msg: FetchMessageObject): MessageSummary {
@@ -332,6 +365,53 @@ export class ImapService {
       }
       items.sort((a, b) => b.uid - a.uid);
       return { total, page, pageSize, items };
+    });
+  }
+
+  /**
+   * Die neuesten ungelesenen Mails eines Ordners samt Textteil.
+   * Laedt keine Anhaenge und markiert nichts als gelesen (imapflow liest per PEEK).
+   */
+  async listUnseenTexts(
+    account: StoredAccount,
+    folder: string,
+    limit: number,
+    maxChars: number,
+    toText: (html: string) => string,
+  ): Promise<{ total: number; items: UnseenText[] }> {
+    return this.withMailbox(account, folder, async (client) => {
+      const found = await client.search({ seen: false, deleted: false }, { uid: true });
+      const all = (found || []).slice().sort((a, b) => b - a);
+      const uids = all.slice(0, limit);
+      if (uids.length === 0) return { total: 0, items: [] };
+
+      // Erst alle Kopfdaten einsammeln: waehrend fetch() laeuft, darf kein zweiter Befehl gesendet werden.
+      const heads: { summary: MessageSummary; text: ReturnType<typeof findTextPart> }[] = [];
+      const fields = { uid: true, envelope: true, flags: true, bodyStructure: true, internalDate: true, size: true };
+      for await (const msg of client.fetch(uids, fields, { uid: true })) {
+        heads.push({ summary: toSummary(msg), text: findTextPart(msg.bodyStructure) });
+      }
+      heads.sort((a, b) => b.summary.uid - a.summary.uid);
+
+      const items: UnseenText[] = [];
+      for (const head of heads) {
+        let text = '';
+        if (head.text) {
+          const dl = await client.download(String(head.summary.uid), head.text.part, {
+            uid: true,
+            maxBytes: 96 * 1024,
+          });
+          if (dl.content) {
+            const raw = (await readStream(dl.content)).toString('utf8');
+            text = (head.text.html ? toText(raw) : raw)
+              .replace(/\r\n/g, '\n')
+              .replace(/\n{3,}/g, '\n\n')
+              .trim();
+          }
+        }
+        items.push({ ...head.summary, text: text.length > maxChars ? `${text.slice(0, maxChars)} [...]` : text });
+      }
+      return { total: all.length, items };
     });
   }
 

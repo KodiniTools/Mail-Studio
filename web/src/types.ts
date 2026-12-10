@@ -108,7 +108,7 @@ export interface MeResponse {
   features: Features;
 }
 
-export type AiAction = 'summarize' | 'reply' | 'rewrite' | 'translate' | 'attachments';
+export type AiAction = 'summarize' | 'reply' | 'rewrite' | 'translate' | 'attachments' | 'compose';
 
 export interface AiRequest {
   action: AiAction;
@@ -118,13 +118,37 @@ export interface AiRequest {
   draft?: string;
   language?: string;
   tone?: string;
+  /** Empfaenger einer neuen Mail, fuer die Anrede. */
+  recipients?: string;
   includeAttachments?: boolean;
 }
 
 export interface AiResponse {
   text: string;
+  /** Nur bei "compose": von Claude vorgeschlagener Betreff. */
+  subject: string | null;
   usedAttachments: string[];
   skippedAttachments: { filename: string; reason: string }[];
+}
+
+export type DigestCategory = 'antwort' | 'aufgabe' | 'info' | 'werbung';
+
+export interface DigestItem {
+  uid: number;
+  category: DigestCategory;
+  summary: string;
+  action: string;
+  suspicious: boolean;
+  subject: string;
+  from: Address | null;
+  date: string | null;
+  hasAttachments: boolean;
+}
+
+export interface DigestResponse {
+  /** Alle ungelesenen Mails im Ordner; ausgewertet werden nur die neuesten. */
+  totalUnseen: number;
+  items: DigestItem[];
 }
 
 export type ComposeMode = 'new' | 'reply' | 'forward';

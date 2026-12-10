@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { HttpError } from '../errors.js';
 
-export const AI_ACTIONS = ['summarize', 'reply', 'rewrite', 'translate', 'attachments'] as const;
+export const AI_ACTIONS = ['summarize', 'reply', 'rewrite', 'translate', 'attachments', 'compose'] as const;
 export type AiAction = (typeof AI_ACTIONS)[number];
 
 export interface AiInput {
@@ -13,6 +13,8 @@ export interface AiInput {
   /** Zielsprache, z. B. "Englisch". */
   language?: string;
   tone?: string;
+  /** Empfaenger einer neuen Mail (fuer die Anrede). */
+  recipients?: string;
 }
 
 export interface AiMail {
@@ -226,6 +228,18 @@ export function buildPrompt(
       ].join(' ');
       maxTokens = 3000;
       break;
+    case 'compose':
+      if (!instruction) throw new HttpError(400, 'Bitte Stichworte fuer die neue E-Mail angeben.');
+      task = [
+        `Schreibe eine neue E-Mail im Namen von ${who} aus den Stichworten in <instruction>.`,
+        input.recipients?.trim() ? `Empfaenger: ${neutralize(input.recipients.trim())}.` : '',
+        language ? `Sprache: ${language}.` : 'Sprache: dieselbe wie die Stichworte.',
+        tone ? `Ton: ${tone}.` : 'Ton: freundlich und sachlich.',
+        'Ausgabeformat: erste Zeile "Betreff: <Betreff>", dann eine Leerzeile, dann der Nachrichtentext mit Anrede und Grussformel.',
+        'Keine Signatur mit Kontaktdaten anfuegen, die wird automatisch ergaenzt.',
+        draft ? 'In <draft> steht ein bestehender Entwurf, den du weiterentwickeln sollst.' : '',
+      ].join(' ');
+      break;
     default: {
       const never: never = input.action;
       throw new HttpError(400, `Unbekannte Aktion: ${String(never)}`);
@@ -239,6 +253,19 @@ export function buildPrompt(
   content.push(...attachmentBlocks);
   content.push({ type: 'text', text: `${task}${instruction}${draft}` });
   return { system, content, maxTokens };
+}
+
+/** Trennt die Betreffzeile vom Text, wie sie die Aktion "compose" liefert. */
+export function splitSubject(text: string): { subject: string | null; body: string } {
+  const match = /^\s*(?:Betreff|Subject|Re)\s*:\s*(.+?)\s*\r?\n+([\s\S]*)$/i.exec(text);
+  if (!match || !match[2]!.trim()) return { subject: null, body: text.trim() };
+  return {
+    subject: match[1]!
+      .replace(/^\*+|\*+$/g, '')
+      .trim()
+      .slice(0, 300),
+    body: match[2]!.trim(),
+  };
 }
 
 export interface AiRunner {
