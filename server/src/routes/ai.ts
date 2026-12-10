@@ -15,7 +15,7 @@ import { buildEventsPrompt, parseEvents } from '../ai/events.js';
 import { buildInvoicePrompt, invoiceWarnings, parseInvoice, senderKey } from '../ai/invoice.js';
 import { htmlToPlainText } from '../mail/sanitize.js';
 import { describeMailError, HttpError } from '../errors.js';
-import { attachmentName, plainText } from './mail.js';
+import { attachmentName, isEmbeddedPart, plainText } from './mail.js';
 
 const schema = z.object({
   action: z.enum(AI_ACTIONS),
@@ -71,7 +71,7 @@ async function loadSource(
     to: formatAddresses(p.to),
     date: p.date ? p.date.toISOString() : '',
     text: plainText(p),
-    attachmentNames: p.attachments.flatMap((a, i) => (a.related === true ? [] : [attachmentName(p, i)])),
+    attachmentNames: p.attachments.flatMap((a, i) => (isEmbeddedPart(a) ? [] : [attachmentName(p, i)])),
   };
   const selection: AttachmentSelection = withAttachments
     ? selectAttachments(
@@ -80,7 +80,7 @@ async function loadSource(
           contentType: a.contentType || 'application/octet-stream',
           size: a.size,
           content: a.content,
-          inline: a.related === true,
+          inline: isEmbeddedPart(a),
         })),
       )
     : { blocks: [], used: [], skipped: [] };

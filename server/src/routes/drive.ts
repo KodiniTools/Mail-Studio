@@ -6,7 +6,7 @@ import { cleanName, DRIVE_ROOT, splitFolderPath, withExtension } from '../drive/
 import { describeMailError, HttpError } from '../errors.js';
 import type { CachedMessage } from '../mail/imap.js';
 import type { StoredAccount } from '../store.js';
-import { attachmentName, plainText } from './mail.js';
+import { attachmentName, isEmbeddedPart, plainText } from './mail.js';
 
 const sourceSchema = z.object({
   accountId: z.string().min(1).max(100),
@@ -69,12 +69,10 @@ export function driveRoutes(ctx: AppContext): Router {
     const { msg } = await loadMail(body);
     const p = msg.parsed;
     const attachments = p.attachments.flatMap((a, index) =>
-      a.related === true
+      isEmbeddedPart(a)
         ? []
         : [{ index, filename: attachmentName(p, index), contentType: a.contentType || '', size: a.content.length }],
     );
-    if (attachments.length === 0) throw new HttpError(400, 'Diese Mail hat keine Anhänge.');
-
     const from = p.from?.value[0];
     const senderName = cleanName(from?.name || from?.address?.split('@')[1] || 'Unbekannt', 60);
     const year = String((p.date ?? new Date()).getFullYear());
@@ -86,7 +84,9 @@ export function driveRoutes(ctx: AppContext): Router {
       files: attachments.map((a) => ({ index: a.index, name: a.filename, original: a.filename, size: a.size })),
       byClaude: false,
     };
-    if (!ctx.ai.isConfigured()) {
+    // Ohne Anhang gibt es nichts vorzuschlagen: leere Liste statt Fehler, damit die Sammel-Ansicht
+    // „kein Anhang“ sicher von einem echten Fehler unterscheiden kann.
+    if (attachments.length === 0 || !ctx.ai.isConfigured()) {
       res.json(fallback);
       return;
     }

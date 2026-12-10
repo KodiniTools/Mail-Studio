@@ -74,6 +74,15 @@ function addresses(obj: AddressObject | AddressObject[] | undefined): AddressInf
   return list.flatMap((o) => o.value.flatMap((v) => (v.address ? [{ name: v.name ?? '', address: v.address }] : [])));
 }
 
+/**
+ * Eingebettet (z. B. Logo in der Signatur) statt echter Anhang. mailparser markiert jeden Teil mit
+ * Content-ID unterhalb von multipart/related als "related", auch PDFs: manche Absender verpacken
+ * Rechnungen so. Als eingebettet gelten deshalb nur Bilder; alles andere bleibt ein Anhang.
+ */
+export function isEmbeddedPart(a: { related?: boolean; contentType?: string }): boolean {
+  return a.related === true && (a.contentType ?? '').toLowerCase().startsWith('image/');
+}
+
 export function attachmentName(parsed: ParsedMail, index: number): string {
   return parsed.attachments[index]?.filename || `anhang-${index + 1}`;
 }
@@ -114,7 +123,7 @@ function toDetail(msg: CachedMessage, folder: string, uid: number, allowRemoteIm
       filename: attachmentName(parsed, index),
       contentType: a.contentType || 'application/octet-stream',
       size: a.size,
-      inline: a.related === true,
+      inline: isEmbeddedPart(a),
     })),
   };
 }
@@ -299,7 +308,7 @@ export function mailRoutes(ctx: AppContext): Router {
       }
       if (body.mode === 'forward' && body.forwardAttachments) {
         p.attachments.forEach((a, index) => {
-          if (a.related === true) return;
+          if (isEmbeddedPart(a)) return;
           attachments.push({
             filename: attachmentName(p, index),
             contentType: a.contentType || 'application/octet-stream',
