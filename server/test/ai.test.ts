@@ -73,6 +73,24 @@ describe('buildPrompt', () => {
     expect(textOf(p.content)).toContain('nach Englisch');
   });
 
+  it('Antwort mit Anhaengen: Inhalt fliesst in die Antwort ein, Sprache wie die Mail', () => {
+    const pdf = selectAttachments([att('rechnung.pdf', 'application/pdf')]).blocks;
+    const text = textOf(buildPrompt({ action: 'reply' }, mail, pdf, owner).content);
+    expect(text).toContain('Sprache: dieselbe wie die E-Mail.');
+    expect(text).toContain('direkt in die Antwort ein');
+    const ohne = textOf(buildPrompt({ action: 'reply' }, mail, [], owner).content);
+    expect(ohne).not.toContain('Anhaenge gehoeren zur E-Mail');
+  });
+
+  it('Anhaenge auswerten: ohne Vorgabe in der Sprache der Mail, nicht fest Deutsch', () => {
+    const pdf = selectAttachments([att('rechnung.pdf', 'application/pdf')]).blocks;
+    const auto = textOf(buildPrompt({ action: 'attachments' }, mail, pdf, owner).content);
+    expect(auto).toContain('Sprache: dieselbe wie die E-Mail');
+    expect(auto).not.toContain('auf Deutsch');
+    const fest = textOf(buildPrompt({ action: 'attachments', language: 'Englisch' }, mail, pdf, owner).content);
+    expect(fest).toContain('Sprache: Englisch.');
+  });
+
   it('meldet fehlende Voraussetzungen', () => {
     expect(() => buildPrompt({ action: 'reply' }, null, [], owner)).toThrow(/E-Mail/);
     expect(() => buildPrompt({ action: 'rewrite' }, mail, [], owner)).toThrow(/Entwurf/);

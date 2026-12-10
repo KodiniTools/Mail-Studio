@@ -10,7 +10,7 @@ const emit = defineEmits<{ close: []; useAsReply: [text: string] }>();
 const instruction = ref('');
 const tone = ref('');
 const language = ref('Deutsch');
-const includeAttachments = ref(false);
+const includeAttachments = ref(props.message.attachments.some((a) => !a.inline));
 const busy = ref<AiAction | null>(null);
 const error = ref<string | null>(null);
 const result = ref<AiResponse | null>(null);
@@ -28,7 +28,8 @@ watch(
     result.value = null;
     error.value = null;
     busy.value = null;
-    includeAttachments.value = false;
+    // Standard: Anhaenge mitschicken, damit Antworten ihren Inhalt beruecksichtigen.
+    includeAttachments.value = realAttachments.value.length > 0;
   },
 );
 onBeforeUnmount(() => controller?.abort());
