@@ -524,3 +524,54 @@ describe('API: Rechnungen', () => {
     expect((await app.request('/api/invoices')).status).toBe(401);
   });
 });
+
+describe('API: Termine und Fristen', () => {
+  it('liefert gepruefte Eintraege und meldet unbrauchbare Antworten', async () => {
+    app.ctx.store.saveAccount({
+      id: 'acc-ev',
+      label: 'Termine',
+      email: 'ich@b.ch',
+      fromName: '',
+      signature: '',
+      provider: 'imap',
+      user: 'ich@b.ch',
+      imap: { host: 'imap.b.ch', port: 993, secure: true },
+      smtp: { host: 'smtp.b.ch', port: 465, secure: true },
+      secretEnc: app.ctx.store.encryptSecret({ type: 'password', pass: 'x' }),
+      createdAt: new Date().toISOString(),
+    });
+    const cookie = await app.login();
+    const parsed = await simpleParser(
+      'From: a@b.ch\r\nSubject: Besichtigung\r\nContent-Type: text/plain\r\n\r\nDienstag 15.12. um 9:30 in Bern?',
+    );
+    const getMessage = vi.spyOn(app.ctx.imap, 'getMessage').mockResolvedValue({ parsed, flags: new Set(), size: 100 });
+    try {
+      app.ai.reply = JSON.stringify([{ art: 'termin', titel: 'Besichtigung', datum: '2026-12-15', beginn: '9:30' }]);
+      const res = await app.request('/api/ai/events', {
+        method: 'POST',
+        cookie,
+        json: { accountId: 'acc-ev', folder: 'INBOX', uid: 3 },
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { events: { start: string }[]; subject: string };
+      expect(body.subject).toBe('Besichtigung');
+      expect(body.events).toEqual([expect.objectContaining({ kind: 'termin', date: '2026-12-15', start: '09:30' })]);
+      const prompt = app.ai.prompts.at(-1)!;
+      expect(JSON.stringify(prompt.content)).toContain('Heute ist ');
+
+      app.ai.reply = 'Leider nichts.';
+      const bad = await app.request('/api/ai/events', {
+        method: 'POST',
+        cookie,
+        json: { accountId: 'acc-ev', folder: 'INBOX', uid: 3 },
+      });
+      expect(bad.status).toBe(502);
+      expect(
+        (await app.request('/api/ai/events', { method: 'POST', cookie, json: { accountId: 'acc-ev' } })).status,
+      ).toBe(400);
+    } finally {
+      getMessage.mockRestore();
+      app.ai.reply = 'KI-Antwort';
+    }
+  });
+});

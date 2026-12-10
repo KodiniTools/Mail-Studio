@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  CalendarPlus,
   Copy,
   FileSearch,
   Languages,
@@ -13,6 +14,7 @@ import {
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { api, ApiError } from '@/api';
 import type { AiAction, AiResponse, MessageDetail } from '@/types';
+import EventsCard from './EventsCard.vue';
 import InvoiceCard from './InvoiceCard.vue';
 
 const props = defineProps<{ accountId: string; message: MessageDetail }>();
@@ -29,6 +31,7 @@ const resultAction = ref<AiAction | null>(null);
 const copied = ref(false);
 /** Rechnungs-Auswertung: eigene Karte mit eigener Anfrage. Neuer Klick = neue Auswertung. */
 const invoiceRun = ref(0);
+const eventsRun = ref(0);
 let controller: AbortController | null = null;
 
 const realAttachments = computed(() => props.message.attachments.filter((a) => !a.inline));
@@ -43,6 +46,7 @@ watch(
     busy.value = null;
     includeAttachments.value = false;
     invoiceRun.value = 0;
+    eventsRun.value = 0;
   },
 );
 onBeforeUnmount(() => controller?.abort());
@@ -161,11 +165,15 @@ async function copy(): Promise<void> {
         >
           <FileSearch :size="15" :stroke-width="1.8" /> Anhänge auswerten
         </button>
-        <button class="btn btn-sm col-span-2" @click="invoiceRun += 1">
+        <button class="btn btn-sm" @click="invoiceRun += 1">
           <Receipt :size="15" :stroke-width="1.8" /> Rechnung auslesen
+        </button>
+        <button class="btn btn-sm" @click="eventsRun += 1">
+          <CalendarPlus :size="15" :stroke-width="1.8" /> Termine und Fristen
         </button>
       </div>
 
+      <EventsCard v-if="eventsRun > 0" :key="`ev-${eventsRun}`" :account-id="accountId" :message="message" />
       <InvoiceCard v-if="invoiceRun > 0" :key="invoiceRun" :account-id="accountId" :message="message" />
 
       <div v-if="busy" class="notice flex items-center gap-2" aria-live="polite">

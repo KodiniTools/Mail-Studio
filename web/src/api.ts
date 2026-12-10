@@ -3,6 +3,7 @@ import type {
   AiRequest,
   AiResponse,
   DigestResponse,
+  EventsResponse,
   Invoice,
   InvoiceExtractResponse,
   InvoiceInput,
@@ -179,6 +180,14 @@ export const api = {
   /** Zahlungsangaben aus Mail und Anhaengen auslesen (speichert nichts). */
   extractInvoice: (accountId: string, folder: string, uid: number, signal?: AbortSignal) =>
     request<InvoiceExtractResponse>('ai/invoice', {
+      method: 'POST',
+      json: { accountId, folder, uid },
+      signal,
+      timeoutMs: 150_000,
+    }),
+  /** Termine und Fristen aus Mail und Anhaengen. */
+  extractEvents: (accountId: string, folder: string, uid: number, signal?: AbortSignal) =>
+    request<EventsResponse>('ai/events', {
       method: 'POST',
       json: { accountId, folder, uid },
       signal,

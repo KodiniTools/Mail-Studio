@@ -205,6 +205,23 @@ export interface Invoice {
 
 export type InvoiceInput = Omit<Invoice, 'id' | 'status' | 'createdAt' | 'paidAt'>;
 
+/** Termin oder Frist aus einer Mail, von Claude ausgelesen. */
+export interface MailEvent {
+  kind: 'termin' | 'frist';
+  title: string;
+  date: string;
+  start: string;
+  end: string;
+  location: string;
+  notes: string;
+}
+
+export interface EventsResponse {
+  events: MailEvent[];
+  subject: string;
+  usedAttachments: string[];
+}
+
 export type ComposeMode = 'new' | 'reply' | 'forward';
 
 export interface ComposeDraft {

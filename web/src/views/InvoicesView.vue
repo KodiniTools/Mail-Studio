@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  CalendarPlus,
   CircleCheck,
   Copy,
   LoaderCircle,
@@ -13,6 +14,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, ApiError } from '@/api';
+import { downloadIcs } from '@/ics';
 import { useMailStore } from '@/stores/mail';
 import type { Invoice } from '@/types';
 import { dueState, formatAmount, formatIban, openTotals } from '@/utils';
@@ -102,6 +104,22 @@ async function openMail(inv: Invoice): Promise<void> {
   await mail.loadAccounts();
   await router.push({ name: 'mail' });
   await mail.openFrom(inv.accountId, inv.folder, inv.uid);
+}
+
+/** Faelligkeit als ganztaegiger Kalendereintrag mit Erinnerung am Vortag. */
+function addDueToCalendar(inv: Invoice): void {
+  const who = inv.creditor || inv.sender.name || inv.sender.address;
+  downloadIcs({
+    kind: 'frist',
+    title: `${who} zahlen (${formatAmount(inv.amount, inv.currency)})`,
+    date: inv.dueDate,
+    start: '',
+    end: '',
+    location: '',
+    notes: [inv.iban && `IBAN ${formatIban(inv.iban)}`, inv.reference && `Referenz ${inv.reference}`, inv.subject]
+      .filter(Boolean)
+      .join('\n'),
+  });
 }
 
 function dueLabel(inv: Invoice): string {
@@ -225,6 +243,9 @@ onBeforeUnmount(() => controller?.abort());
             </button>
             <button v-else class="btn btn-sm" @click="setStatus(inv, 'open')">
               <Undo2 :size="15" :stroke-width="1.8" /> Wieder offen
+            </button>
+            <button v-if="inv.status === 'open' && inv.dueDate" class="btn btn-sm" @click="addDueToCalendar(inv)">
+              <CalendarPlus :size="15" :stroke-width="1.8" /> In Kalender
             </button>
             <button class="btn btn-sm" @click="openMail(inv)">
               <Mail :size="15" :stroke-width="1.8" /> Mail öffnen

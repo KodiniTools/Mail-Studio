@@ -16,6 +16,7 @@ Privater Web-Mailclient für den eigenen VPS: mehrere Postfächer verbinden, E-M
 | Claude | Zusammenfassen, Antwort entwerfen, neue Mail aus Stichworten schreiben, überarbeiten, übersetzen, Anhänge auswerten (PDF, Bilder, Text). Claude sendet nie selbst |
 | Überblick | Sortiert die neuesten ungelesenen Mails eines Ordners nach „Braucht eine Antwort“, „Zu erledigen“, „Zur Kenntnis“ und „Werbung“, mit Warnung bei Betrugsverdacht. Die Mails bleiben ungelesen |
 | Rechnungen | „Rechnung auslesen“ holt Betrag, IBAN, Referenz und Fälligkeit aus Mail und PDF (auch QR-Rechnung) in die Liste „Zu zahlen“. Warnt bei falscher Prüfziffer, mehreren IBAN, und wenn ein Absender plötzlich eine andere IBAN nennt als bei früheren Rechnungen |
+| Termine | „Termine und Fristen“ sucht Termine und Fristen in Mail und Anhang. „In Kalender“ lädt eine .ics-Datei für Outlook, Apple oder Google Kalender, mit Erinnerung. Auch für die Fälligkeit offener Rechnungen |
 | Senden | Neu, Antworten, Allen antworten, Weiterleiten (mit Original-Anhängen), eigene Anhänge bis 25 MB |
 | Zugang | Passwort + 6-stelliger Code (TOTP), Sitzung als HttpOnly-Cookie |
 
@@ -183,6 +184,7 @@ server/src
   ai/claude.ts                   Prompt-Aufbau, Auswahl der Anhänge, API-Aufruf
   ai/digest.ts                   Überblick: Prompt und Prüfung der Antwort
   ai/invoice.ts                  Rechnungen: Prompt, IBAN-Prüfung, Warnungen
+  ai/events.ts                   Termine und Fristen: Prompt und Prüfung der Antwort
   routes/                        auth, accounts, mail, ai, invoices, oauth
   cli/setup.ts                   npm run setup
 web/src
