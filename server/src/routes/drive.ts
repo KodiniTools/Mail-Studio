@@ -153,6 +153,8 @@ export function driveRoutes(ctx: AppContext): Router {
       saved.push({ index: item.index, ...upload });
     }
     if (segments.length) store.rememberDriveFolder(segments.join('/'));
+    // Fuer die gruene Markierung in der Mailliste; Message-ID statt UID, weil dieselbe Mail in mehreren Ordnern liegt.
+    if (msg.parsed.messageId) store.markDriveSaved(body.accountId, msg.parsed.messageId);
     res.json({ folder: [DRIVE_ROOT, ...segments].join('/'), files: saved });
   });
 

@@ -79,6 +79,8 @@ interface StoreFile {
   drive?: DriveConnection | null;
   /** Zuletzt genutzte Drive-Ordner, damit Claude gleich sortiert. Neueste zuerst. */
   driveRecentFolders?: string[];
+  /** Mails, deren Anhaenge in Drive gespeichert wurden: "<accountId>\u0000<Message-ID>". */
+  driveSaved?: string[];
 }
 
 export interface DriveConnection {
@@ -90,6 +92,13 @@ export interface DriveConnection {
 
 /** Obergrenze der erledigten Nachfass-Eintraege; die aeltesten fallen weg. */
 export const MAX_DISMISSED = 2000;
+/** Message-ID ohne spitze Klammern: IMAP-Envelope und mailparser liefern sie nicht immer gleich. */
+export function normalizeMessageId(id: string): string {
+  return id.trim().replace(/^<|>$/g, '');
+}
+
+/** Aelteste Eintraege fallen heraus; reicht fuer mehrere Jahre. */
+const MAX_DRIVE_SAVED = 5000;
 
 const EMPTY: StoreFile = { version: 1, auth: null, accounts: [], invoices: [], followupDismissed: [] };
 
@@ -120,6 +129,7 @@ export class Store {
       followupDismissed: Array.isArray(raw.followupDismissed) ? raw.followupDismissed : [],
       drive: raw.drive ?? null,
       driveRecentFolders: Array.isArray(raw.driveRecentFolders) ? raw.driveRecentFolders : [],
+      driveSaved: Array.isArray(raw.driveSaved) ? raw.driveSaved : [],
     };
   }
 
@@ -168,6 +178,7 @@ export class Store {
     // Rechnungen eines entfernten Kontos verweisen auf Mails, die nicht mehr erreichbar sind.
     this.data.invoices = (this.data.invoices ?? []).filter((i) => i.accountId !== id);
     this.data.followupDismissed = (this.data.followupDismissed ?? []).filter((k) => !k.startsWith(`${id}\u0000`));
+    this.data.driveSaved = (this.data.driveSaved ?? []).filter((k) => !k.startsWith(`${id}\u0000`));
     this.persist();
     return true;
   }
@@ -241,6 +252,21 @@ export class Store {
   rememberDriveFolder(path: string): void {
     const list = (this.data.driveRecentFolders ?? []).filter((p) => p !== path);
     this.data.driveRecentFolders = [path, ...list].slice(0, 40);
+    this.persist();
+  }
+
+  /** Message-IDs (normalisiert) dieses Kontos, deren Anhaenge bereits in Drive liegen. */
+  driveSavedIds(accountId: string): Set<string> {
+    const prefix = `${accountId}\u0000`;
+    return new Set((this.data.driveSaved ?? []).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
+  }
+
+  markDriveSaved(accountId: string, messageId: string): void {
+    const key = `${accountId}\u0000${normalizeMessageId(messageId)}`;
+    const list = (this.data.driveSaved ??= []);
+    if (list.includes(key)) return;
+    list.push(key);
+    if (list.length > MAX_DRIVE_SAVED) list.splice(0, list.length - MAX_DRIVE_SAVED);
     this.persist();
   }
 

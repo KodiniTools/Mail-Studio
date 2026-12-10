@@ -32,6 +32,8 @@ export interface MessageSummary {
   answered: boolean;
   hasAttachments: boolean;
   size: number;
+  /** Message-ID aus dem Kopf; bleibt ueber Ordner hinweg gleich (anders als die UID). */
+  messageId: string | null;
 }
 
 export interface UnseenText extends MessageSummary {
@@ -176,6 +178,7 @@ function toSummary(msg: FetchMessageObject): MessageSummary {
     answered: flags.has('\\Answered'),
     hasAttachments: hasAttachment(msg.bodyStructure),
     size: msg.size ?? 0,
+    messageId: env?.messageId || null,
   };
 }
 

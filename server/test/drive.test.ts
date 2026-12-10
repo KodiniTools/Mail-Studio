@@ -193,6 +193,7 @@ describe('API: Google Drive', () => {
       [
         'From: Swisscom <rechnung@swisscom.ch>',
         'Subject: Ihre Rechnung',
+        'Message-ID: <rechnung-1@swisscom.ch>',
         'Date: Mon, 1 Dec 2026 10:00:00 +0100',
         'MIME-Version: 1.0',
         'Content-Type: multipart/mixed; boundary="b"',
@@ -259,6 +260,39 @@ describe('API: Google Drive', () => {
       expect(second.files[0]!.name).toBe('2026-12-01 Swisscom Rechnung (2).pdf');
       expect(google.folders.size).toBe(4);
       expect(app.ctx.store.driveRecentFolders()).toEqual(['Rechnungen/2026/Swisscom']);
+
+      // Gespeicherte Mail ist gemerkt und kommt in der Mailliste als driveSaved an (auch aus einem anderen Ordner).
+      expect([...app.ctx.store.driveSavedIds('acc-d')]).toEqual(['rechnung-1@swisscom.ch']);
+      const summary = {
+        subject: 'x',
+        from: null,
+        to: [],
+        date: null,
+        seen: true,
+        flagged: false,
+        answered: false,
+        hasAttachments: true,
+        size: 1,
+      };
+      const list = vi.spyOn(app.ctx.imap, 'listMessages').mockResolvedValue({
+        total: 3,
+        page: 1,
+        pageSize: 40,
+        items: [
+          { ...summary, uid: 91, messageId: '<rechnung-1@swisscom.ch>' },
+          { ...summary, uid: 92, messageId: '<andere@swisscom.ch>' },
+          { ...summary, uid: 93, messageId: null },
+        ],
+      });
+      const page = (await (await app.request('/api/accounts/acc-d/messages?folder=Archiv', { cookie })).json()) as {
+        items: { uid: number; driveSaved: boolean }[];
+      };
+      expect(page.items.map((m) => [m.uid, m.driveSaved])).toEqual([
+        [91, true],
+        [92, false],
+        [93, false],
+      ]);
+      list.mockRestore();
 
       // Unbekannter Anhang
       const missing = await app.request('/api/drive/save', {

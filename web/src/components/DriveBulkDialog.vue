@@ -27,7 +27,7 @@ interface Entry {
 
 const props = defineProps<{ accountId: string; folder: string; mails: DriveBulkMail[] }>();
 /** saved = mindestens eine Datei wurde gespeichert. */
-const emit = defineEmits<{ close: [saved: boolean] }>();
+const emit = defineEmits<{ close: [saved: boolean]; saved: [uid: number] }>();
 
 const status = ref<DriveStatus | null>(null);
 const error = ref<string | null>(null);
@@ -35,8 +35,11 @@ const saving = ref(false);
 const finished = ref(false);
 const controller = new AbortController();
 
-const candidates = props.mails.filter((m) => m.hasAttachments !== false);
-const skippedWithout = props.mails.length - candidates.length;
+// Bereits gespeicherte Mails nicht erneut hochladen; einzeln geoeffnet geht es weiterhin.
+const fresh = props.mails.filter((m) => m.driveSaved !== true);
+const alreadySaved = props.mails.length - fresh.length;
+const candidates = fresh.filter((m) => m.hasAttachments !== false);
+const skippedWithout = fresh.length - candidates.length;
 const overLimit = Math.max(0, candidates.length - MAX_MAILS);
 
 const entries = reactive<Entry[]>(
@@ -131,6 +134,7 @@ async function save(): Promise<void> {
       entry.links = res.files;
       entry.savedFolder = res.folder;
       entry.state = 'saved';
+      emit('saved', entry.uid);
     } catch (err) {
       entry.error = err instanceof ApiError ? err.message : 'Speichern fehlgeschlagen.';
       entry.state = 'failed';
@@ -199,7 +203,13 @@ onBeforeUnmount(() => {
           Claude schlägt Ordner und Namen vor ({{ loadedCount }} von {{ entries.length }})
         </p>
         <p v-else-if="visible.length === 0" class="text-[14px]" data-test="drive-bulk-empty">
-          Keine der markierten Mails hat einen Anhang.
+          {{
+            alreadySaved > 0 && alreadySaved === mails.length
+              ? 'Die Anhänge aller markierten Mails liegen bereits in Drive.'
+              : alreadySaved > 0
+                ? 'Keine der markierten Mails hat einen Anhang, der noch nicht in Drive liegt.'
+                : 'Keine der markierten Mails hat einen Anhang.'
+          }}
         </p>
         <p v-else class="text-[13.5px] text-muted-foreground">
           Ordner liegen in „{{ status.root }}“. Ordner und Namen lassen sich ändern, einzelne Dateien abwählen.
@@ -207,6 +217,14 @@ onBeforeUnmount(() => {
 
         <p v-if="withoutCount > 0 && visible.length > 0" class="text-[12.5px] text-muted-foreground">
           {{ withoutCount === 1 ? '1 markierte Mail' : `${withoutCount} markierte Mails` }} ohne Anhang übersprungen.
+        </p>
+        <p
+          v-if="alreadySaved > 0 && visible.length > 0"
+          class="text-[12.5px] text-muted-foreground"
+          data-test="drive-bulk-already"
+        >
+          {{ alreadySaved === 1 ? '1 markierte Mail ist' : `${alreadySaved} markierte Mails sind` }} bereits in Drive
+          gespeichert und {{ alreadySaved === 1 ? 'wird' : 'werden' }} übersprungen.
         </p>
         <p v-if="overLimit > 0" class="notice text-[13px]">
           Es werden die ersten {{ MAX_MAILS }} Mails bearbeitet.

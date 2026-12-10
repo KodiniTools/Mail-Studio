@@ -85,6 +85,28 @@ describe('DriveBulkDialog', () => {
     wrapper.unmount();
   });
 
+  it('ueberspringt bereits in Drive gespeicherte Mails und meldet jede neu gespeicherte', async () => {
+    vi.spyOn(api, 'driveStatus').mockResolvedValue(status);
+    const suggest = vi.spyOn(api, 'driveSuggest').mockImplementation((_a, _f, uid) => Promise.resolve(suggestion(uid)));
+    vi.spyOn(api, 'driveSave').mockImplementation((input) =>
+      Promise.resolve({
+        folder: `Mail-Studio/${input.path}`,
+        files: input.items.map((i) => ({ ...i, id: `f${i.index}`, webViewLink: 'https://drive.google.com/x' })),
+      }),
+    );
+    const wrapper = open([
+      { uid: 1, subject: 'Schon da', hasAttachments: true, driveSaved: true },
+      { uid: 2, subject: 'Neu', hasAttachments: true, driveSaved: false },
+    ]);
+    await flushPromises();
+    expect(suggest.mock.calls.map((c) => c[2])).toEqual([2]);
+    expect(wrapper.find('[data-test="drive-bulk-already"]').text()).toContain('1 markierte Mail ist bereits in Drive');
+    await wrapper.find('[data-test="drive-bulk-save"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('saved')).toEqual([[2]]);
+    wrapper.unmount();
+  });
+
   it('meldet, wenn keine markierte Mail einen Anhang hat', async () => {
     vi.spyOn(api, 'driveStatus').mockResolvedValue(status);
     const suggest = vi.spyOn(api, 'driveSuggest');

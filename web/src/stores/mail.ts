@@ -240,6 +240,12 @@ export const useMailStore = defineStore('mail', () => {
     }
   }
 
+  /** Faerbt Mails in der Liste sofort gruen; der Server hat sie beim Speichern bereits vermerkt. */
+  function markDriveSaved(uids: number[]): void {
+    const set = new Set(uids);
+    items.value = items.value.map((m) => (set.has(m.uid) && !m.driveSaved ? { ...m, driveSaved: true } : m));
+  }
+
   function closeMessage(): void {
     messageCtl?.abort();
     message.value = null;
@@ -393,6 +399,7 @@ export const useMailStore = defineStore('mail', () => {
     bulkTrash,
     bulkMove,
     bulkDelete,
+    markDriveSaved,
     emptyTrash,
     openCompose,
     closeCompose,

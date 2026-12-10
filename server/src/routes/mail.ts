@@ -15,7 +15,7 @@ import {
 } from '../mail/branded.js';
 import { htmlToPlainText, sanitizeMailHtml } from '../mail/sanitize.js';
 import { buildMail, sendBuiltMail, type OutgoingAttachment } from '../mail/smtp.js';
-import type { StoredAccount } from '../store.js';
+import { normalizeMessageId, type StoredAccount } from '../store.js';
 import { designSchema } from './accounts.js';
 import { findUnanswered } from '../mail/followup.js';
 
@@ -174,7 +174,15 @@ export function mailRoutes(ctx: AppContext): Router {
   router.get('/messages', async (req, res) => {
     const acc = account(req);
     const q = listQuery.parse(req.query);
-    res.json(await mailCall(() => ctx.imap.listMessages(acc, q.folder, q.page, q.pageSize, q.q || undefined)));
+    const page = await mailCall(() => ctx.imap.listMessages(acc, q.folder, q.page, q.pageSize, q.q || undefined));
+    const saved = ctx.store.driveSavedIds(acc.id);
+    res.json({
+      ...page,
+      items: page.items.map((m) => ({
+        ...m,
+        driveSaved: m.messageId !== null && saved.has(normalizeMessageId(m.messageId)),
+      })),
+    });
   });
 
   router.get('/messages/:uid', async (req, res) => {
