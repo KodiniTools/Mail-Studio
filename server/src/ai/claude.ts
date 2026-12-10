@@ -35,7 +35,7 @@ export interface AiAttachmentSource {
   inline: boolean;
 }
 
-type Block = Anthropic.Messages.ContentBlockParam;
+export type Block = Anthropic.Messages.ContentBlockParam;
 
 export interface AttachmentSelection {
   blocks: Block[];
@@ -121,11 +121,11 @@ function escapeAttr(value: string): string {
 }
 
 /** Verhindert, dass Mailinhalt die umschliessenden Tags vorzeitig schliesst. */
-function neutralize(value: string): string {
+export function neutralize(value: string): string {
   return value.replace(/<\/?(email|attachment|draft|instruction)\b/gi, (m) => m.replace('<', '&lt;'));
 }
 
-function mailBlock(mail: AiMail): string {
+export function mailBlock(mail: AiMail): string {
   const body =
     mail.text.length > AI_LIMITS.maxMailChars
       ? `${mail.text.slice(0, AI_LIMITS.maxMailChars)}\n[... gekuerzt ...]`

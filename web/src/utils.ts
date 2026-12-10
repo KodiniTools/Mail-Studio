@@ -106,6 +106,44 @@ export function groupDigest(items: DigestItem[]): { category: DigestCategory; la
   })).filter((g) => g.items.length > 0);
 }
 
+/** IBAN in Vierergruppen, wie auf Einzahlungsscheinen. */
+export function formatIban(iban: string): string {
+  return iban
+    .replace(/\s/g, '')
+    .toUpperCase()
+    .replace(/(.{4})(?=.)/g, '$1 ');
+}
+
+/** Betrag mit Schweizer Tausendertrennung, z. B. "CHF 1’234.50". */
+export function formatAmount(amount: number | null, currency: string): string {
+  if (amount === null) return `${currency} ?`;
+  const [int, dec] = amount.toFixed(2).split('.');
+  return `${currency} ${int!.replace(/\B(?=(\d{3})+(?!\d))/g, '’')}.${dec}`;
+}
+
+export type DueState = 'overdue' | 'soon' | 'later' | 'none';
+
+/** Faelligkeit relativ zu heute (lokales Datum): ueberfaellig, innert 7 Tagen, spaeter, ohne Datum. */
+export function dueState(dueDate: string, now: Date = new Date()): DueState {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return 'none';
+  const [y, m, d] = dueDate.split('-').map(Number) as [number, number, number];
+  const due = new Date(y, m - 1, d);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((due.getTime() - today.getTime()) / 86_400_000);
+  if (days < 0) return 'overdue';
+  return days <= 7 ? 'soon' : 'later';
+}
+
+/** Offene Summen je Waehrung; Rechnungen ohne Betrag zaehlen nicht mit. */
+export function openTotals(list: { amount: number | null; currency: string; status: string }[]): string[] {
+  const sums = new Map<string, number>();
+  for (const i of list) {
+    if (i.status !== 'open' || i.amount === null) continue;
+    sums.set(i.currency, Math.round(((sums.get(i.currency) ?? 0) + i.amount) * 100) / 100);
+  }
+  return [...sums].map(([currency, sum]) => formatAmount(sum, currency));
+}
+
 export interface ComposeContext {
   accountId: string;
   ownEmail: string;

@@ -166,6 +166,17 @@ export const useMailStore = defineStore('mail', () => {
     await loadMessages();
   }
 
+  /** Springt zu einer bestimmten Mail, z. B. aus der Rechnungsliste. */
+  async function openFrom(account: string, path: string, uid: number): Promise<void> {
+    if (!activeAccounts.value.some((a) => a.id === account)) {
+      error.value = 'Das Konto dieser Mail ist pausiert oder entfernt.';
+      return;
+    }
+    await selectAccount(account);
+    if (folder.value !== path) await selectFolder(path);
+    await openMessage(uid);
+  }
+
   async function search(q: string): Promise<void> {
     query.value = q.trim();
     page.value = 1;
@@ -337,6 +348,7 @@ export const useMailStore = defineStore('mail', () => {
     goToPage,
     refresh,
     openMessage,
+    openFrom,
     closeMessage,
     markUnread,
     trashCurrent,

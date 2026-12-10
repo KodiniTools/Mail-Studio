@@ -41,13 +41,41 @@ export interface AuthData {
   sessionEpoch: number;
 }
 
+/** Rechnung in der Liste „Zu zahlen“. Verweist auf die Mail, aus der sie stammt. */
+export interface StoredInvoice {
+  id: string;
+  accountId: string;
+  folder: string;
+  uid: number;
+  sender: { name: string; address: string };
+  subject: string;
+  creditor: string;
+  amount: number | null;
+  currency: string;
+  iban: string;
+  reference: string;
+  /** YYYY-MM-DD oder leer. */
+  dueDate: string;
+  invoiceNumber: string;
+  /** Warnungen zum Zeitpunkt des Auslesens, damit sie in der Liste sichtbar bleiben. */
+  warnings: { level: 'danger' | 'warn'; text: string }[];
+  status: 'open' | 'paid';
+  createdAt: string;
+  paidAt?: string;
+}
+
+/** Obergrenze, damit store.json nicht unbegrenzt waechst. */
+export const MAX_INVOICES = 2000;
+
 interface StoreFile {
   version: 1;
   auth: AuthData | null;
   accounts: StoredAccount[];
+  /** Fehlt in aelteren Dateien. */
+  invoices?: StoredInvoice[];
 }
 
-const EMPTY: StoreFile = { version: 1, auth: null, accounts: [] };
+const EMPTY: StoreFile = { version: 1, auth: null, accounts: [], invoices: [] };
 
 export class Store {
   private readonly file: string;
@@ -68,7 +96,12 @@ export class Store {
     if (raw.version !== 1 || !Array.isArray(raw.accounts)) {
       throw new Error(`Unbekanntes Format in ${this.file}`);
     }
-    return { version: 1, auth: raw.auth ?? null, accounts: raw.accounts };
+    return {
+      version: 1,
+      auth: raw.auth ?? null,
+      accounts: raw.accounts,
+      invoices: Array.isArray(raw.invoices) ? raw.invoices : [],
+    };
   }
 
   /** Atomar: erst temporaere Datei, dann umbenennen. */
@@ -113,6 +146,38 @@ export class Store {
     const before = this.data.accounts.length;
     this.data.accounts = this.data.accounts.filter((a) => a.id !== id);
     if (this.data.accounts.length === before) return false;
+    // Rechnungen eines entfernten Kontos verweisen auf Mails, die nicht mehr erreichbar sind.
+    this.data.invoices = (this.data.invoices ?? []).filter((i) => i.accountId !== id);
+    this.persist();
+    return true;
+  }
+
+  listInvoices(): StoredInvoice[] {
+    return (this.data.invoices ?? []).map((i) => structuredClone(i));
+  }
+
+  getInvoice(id: string): StoredInvoice | undefined {
+    const found = (this.data.invoices ?? []).find((i) => i.id === id);
+    return found ? structuredClone(found) : undefined;
+  }
+
+  /** Neu anlegen oder ersetzen (gleiche id). */
+  saveInvoice(invoice: StoredInvoice): void {
+    const list = (this.data.invoices ??= []);
+    const idx = list.findIndex((i) => i.id === invoice.id);
+    if (idx >= 0) list[idx] = structuredClone(invoice);
+    else {
+      if (list.length >= MAX_INVOICES) throw new Error('Rechnungsliste voll');
+      list.push(structuredClone(invoice));
+    }
+    this.persist();
+  }
+
+  deleteInvoice(id: string): boolean {
+    const list = this.data.invoices ?? [];
+    const next = list.filter((i) => i.id !== id);
+    if (next.length === list.length) return false;
+    this.data.invoices = next;
     this.persist();
     return true;
   }
