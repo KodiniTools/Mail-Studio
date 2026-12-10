@@ -11,6 +11,7 @@ import {
   type AttachmentSelection,
 } from '../ai/claude.js';
 import { buildDigestPrompt, parseDigest } from '../ai/digest.js';
+import { buildEventsPrompt, parseEvents } from '../ai/events.js';
 import { buildInvoicePrompt, invoiceWarnings, parseInvoice, senderKey } from '../ai/invoice.js';
 import { htmlToPlainText } from '../mail/sanitize.js';
 import { describeMailError, HttpError } from '../errors.js';
@@ -37,7 +38,7 @@ const digestSchema = z.object({
 /** Pro Mail gehen hoechstens so viele Zeichen Text an Claude. */
 const DIGEST_CHARS_PER_MAIL = 1500;
 
-const invoiceSchema = z.object({
+const sourceSchema = z.object({
   accountId: z.string().min(1).max(100),
   folder: z.string().min(1).max(500),
   uid: z.number().int().positive(),
@@ -85,6 +86,11 @@ async function loadSource(
     : { blocks: [], used: [], skipped: [] };
   const first = p.from?.value[0];
   return { mail, selection, sender: { name: first?.name ?? '', address: first?.address ?? '' } };
+}
+
+/** Heutiges Datum in der Zeitzone des Nutzers (Server laeuft oft in UTC). */
+export function today(now: Date = new Date(), timeZone = 'Europe/Zurich'): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
 /** Bricht der Browser ab (Abbrechen-Knopf, Tab zu), wird auch die API-Anfrage beendet. */
@@ -136,7 +142,7 @@ export function aiRoutes(ctx: AppContext): Router {
 
   // Zahlungsangaben aus einer Mail samt Anhaengen auslesen. Speichert nichts.
   router.post('/invoice', async (req, res) => {
-    const body = invoiceSchema.parse(req.body);
+    const body = sourceSchema.parse(req.body);
     const account = ctx.store.getAccount(body.accountId);
     if (!account) throw new HttpError(404, 'Konto nicht gefunden.');
     if (account.enabled === false) throw new HttpError(409, 'Dieses Konto ist pausiert.');
@@ -169,6 +175,22 @@ export function aiRoutes(ctx: AppContext): Router {
       skippedAttachments: selection.skipped,
       savedId: existing?.id ?? null,
     });
+  });
+
+  // Termine und Fristen aus einer Mail samt Anhaengen. Der Kalendereintrag entsteht im Browser.
+  router.post('/events', async (req, res) => {
+    const body = sourceSchema.parse(req.body);
+    const account = ctx.store.getAccount(body.accountId);
+    if (!account) throw new HttpError(404, 'Konto nicht gefunden.');
+    if (account.enabled === false) throw new HttpError(409, 'Dieses Konto ist pausiert.');
+    if (!ctx.ai.isConfigured()) throw new HttpError(400, 'ANTHROPIC_API_KEY ist nicht gesetzt.');
+
+    const { mail, selection } = await loadSource(ctx, account, body.folder, body.uid, true);
+    const prompt = buildEventsPrompt(mail, selection.blocks, { name: account.fromName, email: account.email }, today());
+    const answer = await ctx.ai.run(prompt, abortOnClose(res));
+    const events = parseEvents(answer);
+    if (!events) throw new HttpError(502, 'Claude hat kein auswertbares Ergebnis geliefert. Bitte erneut versuchen.');
+    res.json({ events, subject: mail.subject, usedAttachments: selection.used });
   });
 
   // Ueberblick ueber die ungelesenen Mails eines Ordners. Die Mails bleiben ungelesen.
