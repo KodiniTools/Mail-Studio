@@ -18,6 +18,7 @@ Privater Web-Mailclient für den eigenen VPS: mehrere Postfächer verbinden, E-M
 | Rechnungen | „Rechnung auslesen“ holt Betrag, IBAN, Referenz und Fälligkeit aus Mail und PDF (auch QR-Rechnung) in die Liste „Zu zahlen“. Warnt bei falscher Prüfziffer, mehreren IBAN, und wenn ein Absender plötzlich eine andere IBAN nennt als bei früheren Rechnungen |
 | Termine | „Termine und Fristen“ sucht Termine und Fristen in Mail und Anhang. „In Kalender“ lädt eine .ics-Datei für Outlook, Apple oder Google Kalender, mit Erinnerung. Auch für die Fälligkeit offener Rechnungen |
 | Nachfassen | Listet gesendete Mails der letzten 60 Tage, auf die seit 3/5/7/14 Tagen keine Antwort kam. „Erinnerung entwerfen“ öffnet eine von Claude vorformulierte Nachfass-Mail an dieselben Empfänger, „Erledigt“ blendet eine Mail dauerhaft aus |
+| Papierkorb | Löschen verschiebt in den Papierkorb. Nur dort gibt es „Endgültig löschen“ für markierte Mails und „Papierkorb leeren“, jeweils mit Rückfrage |
 | Google Drive | „In Drive“ speichert Anhänge einer Mail in den Ordner „Mail-Studio“ im eigenen Drive. Claude schlägt Unterordner und Dateinamen vor, beides lässt sich ändern. Mehrere Mails in der Liste anhaken und „In Drive“ wählen speichert die Anhänge aller markierten Mails in einem Durchgang (bis 25 Mails, je ein Vorschlag pro Mail). Die App sieht nur Dateien, die sie selbst angelegt hat |
 | Senden | Neu, Antworten, Allen antworten, Weiterleiten (mit Original-Anhängen), eigene Anhänge bis 25 MB |
 | Zugang | Passwort + 6-stelliger Code (TOTP), Sitzung als HttpOnly-Cookie |

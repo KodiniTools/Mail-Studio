@@ -225,6 +225,20 @@ export function mailRoutes(ctx: AppContext): Router {
     res.json({ ok: true, count: body.uids.length });
   });
 
+  // Endgueltig loeschen: nur im Papierkorb (prueft ImapService).
+  router.post('/messages/delete', async (req, res) => {
+    const acc = account(req);
+    const body = z.object({ folder: folderSchema, uids: uidListSchema }).parse(req.body);
+    await mailCall(() => ctx.imap.deleteMessages(acc, body.folder, body.uids));
+    res.json({ ok: true, count: body.uids.length });
+  });
+
+  router.post('/trash/empty', async (req, res) => {
+    const acc = account(req);
+    const count = await mailCall(() => ctx.imap.emptyTrash(acc));
+    res.json({ ok: true, count });
+  });
+
   router.post('/messages/move', async (req, res) => {
     const acc = account(req);
     const body = z.object({ folder: folderSchema, uids: uidListSchema, destination: folderSchema }).parse(req.body);

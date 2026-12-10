@@ -396,6 +396,14 @@ async function main(): Promise<void> {
     assert.equal((await api(`/api/accounts/${id}/messages?folder=INBOX&q=Offerte`)).json.total, 1);
     step('abgelehntes Verschieben wird gemeldet, Mail bleibt erhalten');
 
+    const hardDelete = await api(`/api/accounts/${id}/messages/delete`, {
+      method: 'POST',
+      json: { folder: 'INBOX', uids: [top.uid] },
+    });
+    assert.equal(hardDelete.status, 400, hardDelete.text);
+    assert.equal((await api(`/api/accounts/${id}/messages?folder=INBOX&q=Offerte`)).json.total, 1);
+    step('endgueltig loeschen ausserhalb des Papierkorbs -> 400, Mail bleibt erhalten');
+
     const stored = app.ctx.store.getAccount(id)!;
     await app.ctx.imap.moveMessage(stored, 'INBOX', top.uid, sentFolder);
     assert.equal((await api(`/api/accounts/${id}/messages?folder=INBOX&q=Offerte`)).json.total, 0);

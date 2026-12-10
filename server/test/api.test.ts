@@ -368,6 +368,26 @@ describe('API: Sammel-Aktionen', () => {
       expect(m.status).toBe(200);
       expect(move).toHaveBeenCalledWith(expect.objectContaining({ id: 'acc-bulk' }), 'INBOX', [9], 'Archiv');
 
+      const del = vi.spyOn(app.ctx.imap, 'deleteMessages').mockResolvedValue();
+      const empty2 = vi.spyOn(app.ctx.imap, 'emptyTrash').mockResolvedValue(7);
+      const d = await app.request('/api/accounts/acc-bulk/messages/delete', {
+        method: 'POST',
+        cookie,
+        json: { folder: 'Trash', uids: [3, 3, 5] },
+      });
+      expect(await d.json()).toEqual({ ok: true, count: 2 });
+      expect(del).toHaveBeenCalledWith(expect.objectContaining({ id: 'acc-bulk' }), 'Trash', [3, 5]);
+      const noUids = await app.request('/api/accounts/acc-bulk/messages/delete', {
+        method: 'POST',
+        cookie,
+        json: { folder: 'Trash', uids: [] },
+      });
+      expect(noUids.status).toBe(400);
+      const e = await app.request('/api/accounts/acc-bulk/trash/empty', { method: 'POST', cookie, json: {} });
+      expect(await e.json()).toEqual({ ok: true, count: 7 });
+      del.mockRestore();
+      empty2.mockRestore();
+
       await app.request('/api/accounts/acc-bulk', { method: 'PATCH', cookie, json: { enabled: false } });
       const paused = await app.request('/api/accounts/acc-bulk/messages/trash', {
         method: 'POST',

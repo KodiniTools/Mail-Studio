@@ -525,6 +525,42 @@ export class ImapService {
     await this.moveMessages(account, folder, uids, trash);
   }
 
+  /**
+   * Loescht Nachrichten endgueltig. Nur im Papierkorb erlaubt: ueberall sonst fuehrt der Weg
+   * ueber trashMessages, damit ein Versehen rueckgaengig gemacht werden kann.
+   */
+  async deleteMessages(account: StoredAccount, folder: string, uids: number[]): Promise<void> {
+    if (uids.length === 0) return;
+    const { trash } = await this.special(account);
+    if (!trash || trash !== folder) {
+      throw new HttpError(400, 'Endgültig löschen geht nur im Papierkorb.');
+    }
+    await this.withMailbox(account, folder, async (client) => {
+      // imapflow meldet abgelehnte Befehle als false statt als Ausnahme.
+      if (!(await client.messageDelete(uids, { uid: true }))) {
+        throw new HttpError(502, 'Der Mailserver hat das endgültige Löschen abgelehnt.');
+      }
+    });
+    for (const uid of uids) this.cache.delete(this.cacheKey(account.id, folder, uid));
+  }
+
+  /** Loescht alle Nachrichten im Papierkorb endgueltig. Gibt die Anzahl zurueck. */
+  async emptyTrash(account: StoredAccount): Promise<number> {
+    const { trash } = await this.special(account);
+    if (!trash) throw new HttpError(400, 'Kein Papierkorb-Ordner auf dem Server gefunden.');
+    const count = await this.withMailbox(account, trash, async (client) => {
+      const exists = typeof client.mailbox === 'object' ? client.mailbox.exists : 0;
+      if (exists === 0) return 0;
+      if (!(await client.messageDelete('1:*'))) {
+        throw new HttpError(502, 'Der Mailserver hat das Leeren des Papierkorbs abgelehnt.');
+      }
+      return exists;
+    });
+    const prefix = `${account.id}\u0000${trash}\u0000`;
+    this.cache.deleteWhere((key) => key.startsWith(prefix));
+    return count;
+  }
+
   async moveMessage(account: StoredAccount, folder: string, uid: number, destination: string): Promise<void> {
     await this.moveMessages(account, folder, [uid], destination);
   }
