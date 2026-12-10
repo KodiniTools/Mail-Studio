@@ -113,9 +113,19 @@ export interface DriveStatus {
 }
 
 export interface DriveSuggestion {
+  subject: string;
+  from: string;
   folder: string;
-  files: { index: number; name: string }[];
+  files: { index: number; name: string; original: string; size: number }[];
   byClaude: boolean;
+}
+
+/** Eine markierte Mail fuer „Anhänge in Drive“. */
+export interface DriveBulkMail {
+  uid: number;
+  subject: string;
+  /** null = unbekannt (Mail steht auf einer anderen Seite der Liste). */
+  hasAttachments: boolean | null;
 }
 
 export interface DriveSaveResult {
