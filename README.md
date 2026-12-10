@@ -18,6 +18,7 @@ Privater Web-Mailclient für den eigenen VPS: mehrere Postfächer verbinden, E-M
 | Rechnungen | „Rechnung auslesen“ holt Betrag, IBAN, Referenz und Fälligkeit aus Mail und PDF (auch QR-Rechnung) in die Liste „Zu zahlen“. Warnt bei falscher Prüfziffer, mehreren IBAN, und wenn ein Absender plötzlich eine andere IBAN nennt als bei früheren Rechnungen |
 | Termine | „Termine und Fristen“ sucht Termine und Fristen in Mail und Anhang. „In Kalender“ lädt eine .ics-Datei für Outlook, Apple oder Google Kalender, mit Erinnerung. Auch für die Fälligkeit offener Rechnungen |
 | Nachfassen | Listet gesendete Mails der letzten 60 Tage, auf die seit 3/5/7/14 Tagen keine Antwort kam. „Erinnerung entwerfen“ öffnet eine von Claude vorformulierte Nachfass-Mail an dieselben Empfänger, „Erledigt“ blendet eine Mail dauerhaft aus |
+| Google Drive | „In Drive“ speichert Anhänge einer Mail in den Ordner „Mail-Studio“ im eigenen Drive. Claude schlägt Unterordner und Dateinamen vor, beides lässt sich ändern. Die App sieht nur Dateien, die sie selbst angelegt hat |
 | Senden | Neu, Antworten, Allen antworten, Weiterleiten (mit Original-Anhängen), eigene Anhänge bis 25 MB |
 | Zugang | Passwort + 6-stelliger Code (TOTP), Sitzung als HttpOnly-Cookie |
 
@@ -141,6 +142,22 @@ pm2 restart mail-studio --update-env
 ```
 
 `MS_TENANT=common` erlaubt Geschäfts- und Privatkonten. Nur Privatkonten: `consumers`.
+
+**Google Drive (optional):** Eine Verbindung für die ganze App, unabhängig von den Postfächern. Einmalig in der Google Cloud anlegen:
+
+1. `console.cloud.google.com` → neues Projekt → „APIs und Dienste“ → Bibliothek → **Google Drive API** aktivieren
+2. „OAuth-Zustimmungsbildschirm“: Nutzertyp „Extern“, Bereich `.../auth/drive.file` hinzufügen. Danach **„App veröffentlichen“** (Status „In Produktion“), sonst läuft die Verbindung nach 7 Tagen ab. Für `drive.file` ist keine Google-Prüfung nötig
+3. „Anmeldedaten“ → OAuth-Client-ID → Typ **Webanwendung**, autorisierte Weiterleitungs-URI: `https://mail.kodinitools.com/api/oauth/google/callback`
+4. Auf dem Server eintragen und neu starten:
+
+```bash
+cd /var/www/mail-studio/server
+grep -q '^GOOGLE_CLIENT_ID=' .env || printf 'GOOGLE_CLIENT_ID=\nGOOGLE_CLIENT_SECRET=\n' >> .env
+sed -i 's|^GOOGLE_CLIENT_ID=.*|GOOGLE_CLIENT_ID=CLIENT-ID|; s|^GOOGLE_CLIENT_SECRET=.*|GOOGLE_CLIENT_SECRET=CLIENT-SECRET|' .env
+pm2 restart mail-studio --update-env
+```
+
+5. In der App unter Konten → „Google Drive verbinden“. Danach erscheint bei Mails mit Anhang der Knopf „In Drive“.
 
 **Pausieren und Entfernen:** „Pausieren“ nimmt ein Konto aus dem Postfach, behält aber die Zugangsdaten; „Aktivieren“ holt es mit einem Klick zurück. „Entfernen“ löscht das Konto samt Zugangsdaten endgültig.
 

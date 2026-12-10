@@ -7,9 +7,11 @@ import type { AiRunner } from './ai/claude.js';
 import type { AppConfig } from './config.js';
 import { HttpError } from './errors.js';
 import type { ImapService, MailAuth } from './mail/imap.js';
+import type { GoogleDrive } from './drive/googleDrive.js';
 import type { MicrosoftOAuth } from './mail/oauthMicrosoft.js';
 import { accountRoutes } from './routes/accounts.js';
 import { aiRoutes } from './routes/ai.js';
+import { driveRoutes } from './routes/drive.js';
 import { invoiceRoutes } from './routes/invoices.js';
 import { authRoutes } from './routes/auth.js';
 import { mailRoutes } from './routes/mail.js';
@@ -24,6 +26,7 @@ export interface AppContext {
   msOauth: MicrosoftOAuth;
   ai: AiRunner;
   resolveAuth: (account: StoredAccount) => Promise<MailAuth>;
+  drive: GoogleDrive;
 }
 
 export function createApp(ctx: AppContext): Express {
@@ -76,6 +79,7 @@ export function createApp(ctx: AppContext): Express {
   app.use('/api/accounts/:id', auth, mailRoutes(ctx));
   app.use('/api/ai', auth, aiRoutes(ctx));
   app.use('/api/invoices', auth, invoiceRoutes(ctx));
+  app.use('/api/drive', auth, driveRoutes(ctx));
 
   app.use('/api', (_req, _res, next) => {
     next(new HttpError(404, 'Unbekannter API-Pfad.'));
