@@ -194,6 +194,7 @@ async function trash(): Promise<void> {
       :key="`drive-${msg.uid}`"
       :account-id="mail.accountId"
       :message="msg"
+      @saved="mail.markDriveSaved([msg.uid])"
       @close="driveOpen = false"
     />
   </section>

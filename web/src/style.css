@@ -239,6 +239,15 @@ textarea {
     border-color: hsl(var(--destructive) / 0.6);
     color: hsl(var(--destructive));
   }
+  /* Mailliste: Anhaenge liegen bereits in Google Drive. */
+  .drive-saved {
+    background-color: hsl(var(--success) / 0.14);
+  }
+  .drive-saved:hover,
+  .drive-saved-active {
+    background-color: hsl(var(--success) / 0.26);
+  }
+
   .notice-success {
     border-color: hsl(var(--success) / 0.6);
     color: hsl(var(--success));

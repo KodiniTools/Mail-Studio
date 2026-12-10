@@ -88,6 +88,19 @@ describe('MessageList: Mehrfachauswahl', () => {
     wrapper.unmount();
   });
 
+  it('in Drive gespeicherte Mails sind gruen hinterlegt; markDriveSaved faerbt sofort', async () => {
+    const mail = useMailStore();
+    mail.items = [{ ...item(1), driveSaved: true }, item(2)];
+    const wrapper = mount(MessageList);
+    const rows = () => wrapper.findAll('li');
+    expect(rows()[0]!.classes()).toContain('drive-saved');
+    expect(rows()[0]!.find('[aria-label="Anhänge in Drive gespeichert"]').exists()).toBe(true);
+    expect(rows()[1]!.classes()).not.toContain('drive-saved');
+    mail.markDriveSaved([2]);
+    await wrapper.vm.$nextTick();
+    expect(rows()[1]!.classes()).toContain('drive-saved');
+  });
+
   it('ausserhalb des Papierkorbs gibt es kein endgueltiges Loeschen', async () => {
     const mail = useMailStore();
     mail.items = [item(1)];

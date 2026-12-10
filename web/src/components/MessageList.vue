@@ -32,7 +32,12 @@ function openDriveBulk(): void {
   const known = new Map(mail.items.map((m) => [m.uid, m]));
   driveMails.value = [...mail.selection].map((uid) => {
     const m = known.get(uid);
-    return { uid, subject: m?.subject ?? '', hasAttachments: m ? m.hasAttachments : null };
+    return {
+      uid,
+      subject: m?.subject ?? '',
+      hasAttachments: m ? m.hasAttachments : null,
+      driveSaved: m?.driveSaved === true,
+    };
   });
 }
 
@@ -286,11 +291,18 @@ function isSentFolder(): boolean {
         <li
           v-for="m in mail.items"
           :key="m.uid"
-          class="flex items-stretch border-b border-border transition-colors hover:bg-secondary"
+          class="flex items-stretch border-b border-border transition-colors"
           :class="[
-            mail.selectedUid === m.uid || mail.selection.has(m.uid) ? 'bg-muted' : '',
+            m.driveSaved
+              ? mail.selectedUid === m.uid || mail.selection.has(m.uid)
+                ? 'drive-saved drive-saved-active'
+                : 'drive-saved'
+              : mail.selectedUid === m.uid || mail.selection.has(m.uid)
+                ? 'bg-muted hover:bg-secondary'
+                : 'hover:bg-secondary',
             m.seen ? '' : 'border-l-[3px] border-l-accent',
           ]"
+          :data-drive-saved="m.driveSaved ? 'true' : undefined"
         >
           <label class="flex shrink-0 cursor-pointer items-start pl-4 pr-1 pt-[15px]">
             <input
@@ -328,6 +340,13 @@ function isSentFolder(): boolean {
                 :stroke-width="1.8"
                 class="shrink-0 text-link"
                 aria-label="Beantwortet"
+              />
+              <HardDrive
+                v-if="m.driveSaved"
+                :size="14"
+                :stroke-width="1.8"
+                class="shrink-0 text-success"
+                aria-label="Anhänge in Drive gespeichert"
               />
               <Paperclip
                 v-if="m.hasAttachments"
@@ -413,6 +432,7 @@ function isSentFolder(): boolean {
       :account-id="mail.accountId"
       :folder="mail.folder"
       :mails="driveMails"
+      @saved="(uid) => mail.markDriveSaved([uid])"
       @close="closeDriveBulk"
     />
   </section>

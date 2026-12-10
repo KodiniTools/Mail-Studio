@@ -60,6 +60,8 @@ export interface MessageSummary {
   answered: boolean;
   hasAttachments: boolean;
   size: number;
+  /** Anhaenge dieser Mail wurden bereits in Google Drive gespeichert. */
+  driveSaved?: boolean;
 }
 
 export interface MessagePage {
@@ -126,6 +128,8 @@ export interface DriveBulkMail {
   subject: string;
   /** null = unbekannt (Mail steht auf einer anderen Seite der Liste). */
   hasAttachments: boolean | null;
+  /** Bereits in Drive gespeichert: wird im Sammel-Dialog uebersprungen. */
+  driveSaved?: boolean;
 }
 
 export interface DriveSaveResult {

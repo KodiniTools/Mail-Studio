@@ -7,7 +7,7 @@ import type { DriveSaveResult, DriveStatus, MessageDetail } from '@/types';
 import { formatSize } from '@/utils';
 
 const props = defineProps<{ accountId: string; message: MessageDetail }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; saved: [] }>();
 
 const status = ref<DriveStatus | null>(null);
 const suggesting = ref(false);
@@ -67,6 +67,7 @@ async function save(): Promise<void> {
       path: path.value,
       items: rows.filter((r) => r.selected).map((r) => ({ index: r.index, name: r.name })),
     });
+    emit('saved');
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'Speichern in Google Drive fehlgeschlagen.';
   } finally {
