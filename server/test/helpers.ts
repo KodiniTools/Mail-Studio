@@ -16,9 +16,11 @@ export class FakeAi implements AiRunner {
   isConfigured(): boolean {
     return true;
   }
+  /** Tests koennen die Antwort ersetzen, auch abhaengig vom Prompt. */
+  reply: string | ((prompt: BuiltPrompt) => string) = 'KI-Antwort';
   run(prompt: BuiltPrompt): Promise<string> {
     this.prompts.push(prompt);
-    return Promise.resolve('KI-Antwort');
+    return Promise.resolve(typeof this.reply === 'function' ? this.reply(prompt) : this.reply);
   }
 }
 

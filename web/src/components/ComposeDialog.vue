@@ -6,6 +6,7 @@ import {
   LoaderCircle,
   MessageSquareReply,
   Paperclip,
+  PenLine,
   Send,
   Sparkles,
   Square,
@@ -17,7 +18,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useMailStore } from '@/stores/mail';
 import type { AiAction, ComposeDraft } from '@/types';
 import { TEMPLATES } from '@/templates';
-import { finalText, formatSize, openPlaceholders, parseAddressList } from '@/utils';
+import { finalText, formatSize, openPlaceholders, parseAddressList, splitSignature } from '@/utils';
 import MailFrame from './MailFrame.vue';
 
 const props = defineProps<{ draft: ComposeDraft }>();
@@ -42,6 +43,7 @@ const aiInstruction = ref('');
 const aiLanguage = ref('Englisch');
 const aiBusy = ref<AiAction | null>(null);
 const previousText = ref<string | null>(null);
+const previousSubject = ref<string | null>(null);
 let aiController: AbortController | null = null;
 
 const accounts = computed(() => mail.activeAccounts);
@@ -151,7 +153,43 @@ async function runAi(action: AiAction): Promise<void> {
     );
     if (ctl.signal.aborted) return;
     previousText.value = form.text;
+    previousSubject.value = null;
     form.text = res.text;
+  } catch (err) {
+    if (!ctl.signal.aborted) error.value = err instanceof ApiError ? err.message : 'Anfrage an Claude fehlgeschlagen.';
+  } finally {
+    if (aiController === ctl) aiBusy.value = null;
+  }
+}
+
+/** Neue Mail aus Stichworten: Claude liefert Betreff und Text, die Signatur bleibt erhalten. */
+async function runCompose(): Promise<void> {
+  if (!aiInstruction.value.trim()) {
+    error.value = 'Bitte zuerst Stichworte in das Feld „Vorgabe“ schreiben.';
+    return;
+  }
+  aiController?.abort();
+  const ctl = (aiController = new AbortController());
+  aiBusy.value = 'compose';
+  error.value = null;
+  const { body, block } = splitSignature(form.text, sender.value?.signature ?? '');
+  try {
+    const res = await api.ai(
+      {
+        action: 'compose',
+        accountId: form.accountId,
+        instruction: aiInstruction.value.trim(),
+        draft: body || undefined,
+        recipients: form.to.trim() || undefined,
+      },
+      ctl.signal,
+    );
+    if (ctl.signal.aborted) return;
+    previousText.value = form.text;
+    previousSubject.value = form.subject;
+    form.text = `${res.text}${block}`;
+    // Einen bereits eingetragenen Betreff ueberschreibt Claude nicht.
+    if (res.subject && !form.subject.trim()) form.subject = res.subject;
   } catch (err) {
     if (!ctl.signal.aborted) error.value = err instanceof ApiError ? err.message : 'Anfrage an Claude fehlgeschlagen.';
   } finally {
@@ -168,6 +206,8 @@ function undoAi(): void {
   if (previousText.value !== null) {
     form.text = previousText.value;
     previousText.value = null;
+    if (previousSubject.value !== null) form.subject = previousSubject.value;
+    previousSubject.value = null;
   }
 }
 
@@ -329,9 +369,23 @@ const title = computed(() =>
               v-model="aiInstruction"
               class="field !h-9 min-w-[200px] flex-1"
               type="text"
-              placeholder="Vorgabe, z. B. kürzer und förmlicher"
+              :placeholder="
+                form.mode === 'reply'
+                  ? 'Vorgabe, z. B. kürzer und förmlicher'
+                  : 'Stichworte, z. B. Offerte für 3 Fenster anfragen, Lieferung im Januar'
+              "
               aria-label="Vorgabe für Claude"
+              @keydown.enter.prevent
             />
+            <button
+              v-if="form.mode !== 'reply'"
+              type="button"
+              class="btn btn-sm btn-primary"
+              :disabled="aiBusy !== null"
+              @click="runCompose"
+            >
+              <PenLine :size="15" :stroke-width="1.8" /> Aus Stichworten schreiben
+            </button>
             <button
               v-if="form.original && form.mode === 'reply'"
               type="button"

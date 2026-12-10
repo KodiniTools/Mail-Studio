@@ -2,6 +2,7 @@ import type {
   Account,
   AiRequest,
   AiResponse,
+  DigestResponse,
   Folder,
   MailDesign,
   MeResponse,
@@ -172,4 +173,12 @@ export const api = {
 
   ai: (input: AiRequest, signal?: AbortSignal) =>
     request<AiResponse>('ai/process', { method: 'POST', json: input, signal, timeoutMs: 150_000 }),
+  /** Ueberblick ueber ungelesene Mails; Claude braucht bei 30 Mails laenger als bei einer. */
+  digest: (accountId: string, folder: string, limit: number, signal?: AbortSignal) =>
+    request<DigestResponse>('ai/digest', {
+      method: 'POST',
+      json: { accountId, folder, limit },
+      signal,
+      timeoutMs: 170_000,
+    }),
 };

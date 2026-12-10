@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderInput,
+  ListChecks,
   LoaderCircle,
   Paperclip,
   RefreshCw,
@@ -12,10 +13,19 @@ import {
   X,
 } from 'lucide-vue-next';
 import { ref, watch } from 'vue';
+import { useAuthStore } from '@/stores/auth';
 import { useMailStore } from '@/stores/mail';
 import { displayName, folderLabel, formatListDate } from '@/utils';
+import DigestDialog from './DigestDialog.vue';
 
 const mail = useMailStore();
+const auth = useAuthStore();
+const digestOpen = ref(false);
+
+function openFromDigest(uid: number): void {
+  digestOpen.value = false;
+  void mail.openMessage(uid);
+}
 const searchText = ref(mail.query);
 
 watch(
@@ -98,6 +108,20 @@ function isSentFolder(): boolean {
             <X :size="16" />
           </button>
         </div>
+        <button
+          type="button"
+          class="btn btn-icon"
+          :title="
+            auth.features.ai
+              ? 'Überblick über ungelesene Nachrichten'
+              : 'ANTHROPIC_API_KEY ist auf dem Server nicht gesetzt'
+          "
+          aria-label="Überblick über ungelesene Nachrichten"
+          :disabled="!auth.features.ai || !mail.accountId"
+          @click="digestOpen = true"
+        >
+          <ListChecks :size="17" :stroke-width="1.8" class="text-link" />
+        </button>
         <button
           type="button"
           class="btn btn-icon"
@@ -267,5 +291,14 @@ function isSentFolder(): boolean {
         </button>
       </div>
     </div>
+    <DigestDialog
+      v-if="digestOpen && mail.accountId"
+      :account-id="mail.accountId"
+      :folder="mail.folder"
+      :folder-label="mail.currentFolder ? folderLabel(mail.currentFolder) : mail.folder"
+      :unseen="mail.currentFolder?.unseen ?? null"
+      @close="digestOpen = false"
+      @open="openFromDigest"
+    />
   </section>
 </template>
