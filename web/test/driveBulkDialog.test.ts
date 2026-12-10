@@ -31,7 +31,7 @@ describe('DriveBulkDialog', () => {
     vi.spyOn(api, 'driveStatus').mockResolvedValue(status);
     const suggest = vi.spyOn(api, 'driveSuggest').mockImplementation((_a, _f, uid) => {
       // Mail 3: laut Liste mit Anhang, tatsaechlich nur eingebettete Bilder.
-      if (uid === 3) return Promise.reject(new ApiError(400, 'Diese Mail hat keine Anhänge.'));
+      if (uid === 3) return Promise.resolve({ ...suggestion(uid), files: [] });
       return Promise.resolve(suggestion(uid));
     });
     const save = vi.spyOn(api, 'driveSave').mockImplementation((input) => {

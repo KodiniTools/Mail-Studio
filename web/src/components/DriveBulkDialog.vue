@@ -81,14 +81,10 @@ async function suggestOne(entry: Entry): Promise<void> {
       name: f.name,
       selected: true,
     }));
-    entry.state = 'ready';
+    // Leere Liste = Mail hat keine echten Anhaenge, z. B. nur eingebettete Bilder.
+    entry.state = entry.rows.length === 0 ? 'none' : 'ready';
   } catch (err) {
     if (controller.signal.aborted) return;
-    // 400 = Mail hat keine (echten) Anhaenge, z. B. nur eingebettete Bilder.
-    if (err instanceof ApiError && err.status === 400) {
-      entry.state = 'none';
-      return;
-    }
     entry.error = err instanceof ApiError ? err.message : 'Vorschlag fehlgeschlagen.';
     entry.state = 'error';
   }
