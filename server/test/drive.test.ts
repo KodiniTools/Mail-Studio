@@ -220,12 +220,19 @@ describe('API: Google Drive', () => {
           cookie,
           json: { accountId: 'acc-d', folder: 'INBOX', uid: 1 },
         })
-      ).json()) as { folder: string; files: { index: number; name: string }[]; byClaude: boolean };
-      expect(suggest).toEqual({
+      ).json()) as {
+        subject: string;
+        folder: string;
+        files: { index: number; name: string; original: string; size: number }[];
+        byClaude: boolean;
+      };
+      expect(suggest).toMatchObject({
         folder: 'Rechnungen/2026/Swisscom',
-        files: [{ index: 0, name: '2026-12-01 Swisscom Rechnung.pdf' }],
+        files: [{ index: 0, name: '2026-12-01 Swisscom Rechnung.pdf', size: '%PDF-1.4 test'.length }],
         byClaude: true,
       });
+      expect(suggest.subject).toBeTruthy();
+      expect(suggest.files[0]!.original).toMatch(/\.pdf$/);
       const prompt = JSON.stringify(app.ai.prompts.at(-1)!.content);
       expect(prompt).not.toContain('PDF-1.4');
 

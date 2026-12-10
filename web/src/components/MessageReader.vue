@@ -172,7 +172,9 @@ async function trash(): Promise<void> {
       <AiPanel
         :account-id="mail.accountId"
         :message="msg"
+        :drive-enabled="auth.features.drive"
         @close="aiOpen = false"
+        @drive="driveOpen = true"
         @use-as-reply="(text) => reply(false, text)"
       />
     </div>

@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderInput,
+  HardDrive,
   ListChecks,
   LoaderCircle,
   Paperclip,
@@ -13,14 +14,32 @@ import {
   X,
 } from 'lucide-vue-next';
 import { ref, watch } from 'vue';
+import type { DriveBulkMail } from '@/types';
 import { useAuthStore } from '@/stores/auth';
 import { useMailStore } from '@/stores/mail';
 import { displayName, folderLabel, formatListDate } from '@/utils';
 import DigestDialog from './DigestDialog.vue';
+import DriveBulkDialog from './DriveBulkDialog.vue';
 
 const mail = useMailStore();
 const auth = useAuthStore();
 const digestOpen = ref(false);
+
+/** Momentaufnahme der Auswahl, solange der Drive-Dialog offen ist. */
+const driveMails = ref<DriveBulkMail[] | null>(null);
+
+function openDriveBulk(): void {
+  const known = new Map(mail.items.map((m) => [m.uid, m]));
+  driveMails.value = [...mail.selection].map((uid) => {
+    const m = known.get(uid);
+    return { uid, subject: m?.subject ?? '', hasAttachments: m ? m.hasAttachments : null };
+  });
+}
+
+function closeDriveBulk(saved: boolean): void {
+  driveMails.value = null;
+  if (saved) mail.clearSelection();
+}
 
 function openFromDigest(uid: number): void {
   digestOpen.value = false;
@@ -168,6 +187,18 @@ function isSentFolder(): boolean {
             <Trash2 :size="16" :stroke-width="1.8" class="text-link" />
             <span class="hidden sm:inline">Löschen</span>
           </button>
+          <button
+            v-if="auth.features.drive"
+            type="button"
+            class="btn btn-ghost !h-8 !px-2.5"
+            :disabled="mail.bulkBusy"
+            title="Anhänge der markierten Mails in Google Drive speichern"
+            data-test="bulk-drive"
+            @click="openDriveBulk"
+          >
+            <HardDrive :size="16" :stroke-width="1.8" class="text-link" />
+            <span class="hidden sm:inline">In Drive</span>
+          </button>
           <label class="relative flex items-center" title="Verschieben nach">
             <FolderInput
               :size="16"
@@ -299,6 +330,13 @@ function isSentFolder(): boolean {
       :unseen="mail.currentFolder?.unseen ?? null"
       @close="digestOpen = false"
       @open="openFromDigest"
+    />
+    <DriveBulkDialog
+      v-if="driveMails && mail.accountId"
+      :account-id="mail.accountId"
+      :folder="mail.folder"
+      :mails="driveMails"
+      @close="closeDriveBulk"
     />
   </section>
 </template>

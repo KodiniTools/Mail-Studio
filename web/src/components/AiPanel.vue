@@ -3,6 +3,7 @@ import {
   CalendarPlus,
   Copy,
   FileSearch,
+  HardDrive,
   Languages,
   LoaderCircle,
   MessageSquareReply,
@@ -17,8 +18,9 @@ import type { AiAction, AiResponse, MessageDetail } from '@/types';
 import EventsCard from './EventsCard.vue';
 import InvoiceCard from './InvoiceCard.vue';
 
-const props = defineProps<{ accountId: string; message: MessageDetail }>();
-const emit = defineEmits<{ close: []; useAsReply: [text: string] }>();
+/** driveEnabled: Google Drive ist eingerichtet; dann gibt es „Anhänge in Drive“. */
+const props = defineProps<{ accountId: string; message: MessageDetail; driveEnabled?: boolean }>();
+const emit = defineEmits<{ close: []; useAsReply: [text: string]; drive: [] }>();
 
 const instruction = ref('');
 const tone = ref('');
@@ -170,6 +172,16 @@ async function copy(): Promise<void> {
         </button>
         <button class="btn btn-sm" @click="eventsRun += 1">
           <CalendarPlus :size="15" :stroke-width="1.8" /> Termine und Fristen
+        </button>
+        <button
+          v-if="driveEnabled"
+          class="btn btn-sm col-span-2"
+          :disabled="realAttachments.length === 0"
+          :title="realAttachments.length === 0 ? 'Diese Mail hat keine Anhänge' : 'Mit Vorschlag für Ordner und Namen'"
+          data-test="ai-drive"
+          @click="emit('drive')"
+        >
+          <HardDrive :size="15" :stroke-width="1.8" /> Anhänge in Drive speichern
         </button>
       </div>
 

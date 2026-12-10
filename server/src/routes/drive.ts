@@ -69,16 +69,21 @@ export function driveRoutes(ctx: AppContext): Router {
     const { msg } = await loadMail(body);
     const p = msg.parsed;
     const attachments = p.attachments.flatMap((a, index) =>
-      a.related === true ? [] : [{ index, filename: attachmentName(p, index), contentType: a.contentType || '' }],
+      a.related === true
+        ? []
+        : [{ index, filename: attachmentName(p, index), contentType: a.contentType || '', size: a.content.length }],
     );
     if (attachments.length === 0) throw new HttpError(400, 'Diese Mail hat keine Anhänge.');
 
     const from = p.from?.value[0];
     const senderName = cleanName(from?.name || from?.address?.split('@')[1] || 'Unbekannt', 60);
     const year = String((p.date ?? new Date()).getFullYear());
+    // subject/from/original/size: damit die Sammel-Ansicht die Mail nicht zusaetzlich laden muss.
+    const mailInfo = { subject: p.subject ?? '', from: from?.name || from?.address || '' };
     const fallback = {
+      ...mailInfo,
       folder: `${senderName}/${year}`,
-      files: attachments.map((a) => ({ index: a.index, name: a.filename })),
+      files: attachments.map((a) => ({ index: a.index, name: a.filename, original: a.filename, size: a.size })),
       byClaude: false,
     };
     if (!ctx.ai.isConfigured()) {
@@ -91,7 +96,7 @@ export function driveRoutes(ctx: AppContext): Router {
       from: p.from?.text ?? '',
       date: p.date ? p.date.toISOString().slice(0, 10) : '',
       excerpt: plainText(p).slice(0, 1200),
-      attachments,
+      attachments: attachments.map(({ index, filename, contentType }) => ({ index, filename, contentType })),
       recentFolders: store.driveRecentFolders().slice(0, 25),
     });
     const controller = new AbortController();
@@ -109,10 +114,13 @@ export function driveRoutes(ctx: AppContext): Router {
     }
     const names = new Map(parsed.files.map((f) => [f.index, f.name]));
     res.json({
+      ...mailInfo,
       folder: splitFolderPath(parsed.folder).join('/') || fallback.folder,
       files: attachments.map((a) => ({
         index: a.index,
         name: withExtension(names.get(a.index) ?? a.filename, a.filename),
+        original: a.filename,
+        size: a.size,
       })),
       byClaude: true,
     });
