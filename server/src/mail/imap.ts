@@ -121,11 +121,20 @@ export function isTransientConnectError(err: unknown): boolean {
   return e?.authenticationFailed !== true && typeof e?.code === 'string' && TRANSIENT_CODES.has(e.code);
 }
 
-function hasAttachment(node: MessageStructureObject | undefined): boolean {
+/**
+ * Bueroklammer in der Mailliste, aus der BODYSTRUCTURE (ohne die Mail zu laden).
+ * Bilder mit Content-ID unterhalb von multipart/related sind eingebettet (Logo, Signatur) und zaehlen
+ * nicht: dieselbe Regel wie isEmbeddedPart in der Leseansicht, damit Liste und Mail uebereinstimmen.
+ */
+export function hasAttachment(node: MessageStructureObject | undefined, inRelated = false): boolean {
   if (!node) return false;
-  if (node.childNodes?.length) return node.childNodes.some(hasAttachment);
-  if (node.disposition?.toLowerCase() === 'attachment') return true;
   const type = node.type?.toLowerCase() ?? '';
+  if (node.childNodes?.length) {
+    const related = inRelated || type === 'multipart/related';
+    return node.childNodes.some((child) => hasAttachment(child, related));
+  }
+  if (inRelated && node.id && type.startsWith('image/')) return false;
+  if (node.disposition?.toLowerCase() === 'attachment') return true;
   const named = Boolean(node.dispositionParameters?.filename ?? node.parameters?.name);
   return named && !type.startsWith('text/') && node.disposition?.toLowerCase() !== 'inline';
 }

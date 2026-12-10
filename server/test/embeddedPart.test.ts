@@ -1,5 +1,7 @@
 import { simpleParser } from 'mailparser';
 import { describe, expect, it } from 'vitest';
+import type { MessageStructureObject } from 'imapflow';
+import { hasAttachment } from '../src/mail/imap.js';
 import { isEmbeddedPart } from '../src/routes/mail.js';
 
 describe('isEmbeddedPart', () => {
@@ -42,5 +44,37 @@ describe('isEmbeddedPart', () => {
   it('normaler Anhang ohne Content-ID bleibt ein Anhang', () => {
     expect(isEmbeddedPart({ contentType: 'image/png' })).toBe(false);
     expect(isEmbeddedPart({ related: true, contentType: 'IMAGE/JPEG' })).toBe(true);
+  });
+});
+
+describe('hasAttachment (Bueroklammer in der Liste)', () => {
+  const logo = {
+    type: 'image/png',
+    id: '<logo@x>',
+    parameters: { name: 'logo.png' },
+  } as unknown as MessageStructureObject;
+  const pdf = {
+    type: 'application/pdf',
+    disposition: 'attachment',
+    dispositionParameters: { filename: 'racun.pdf' },
+  } as unknown as MessageStructureObject;
+  const html = { type: 'text/html' } as unknown as MessageStructureObject;
+  const multi = (type: string, ...childNodes: MessageStructureObject[]) =>
+    ({ type, childNodes }) as unknown as MessageStructureObject;
+
+  it('nur eingebettete Logos: keine Bueroklammer', () => {
+    expect(hasAttachment(multi('multipart/related', html, logo))).toBe(false);
+    // Auch verschachtelt und wenn der Absender das Logo als "attachment" kennzeichnet.
+    const marked = { ...logo, disposition: 'attachment' } as unknown as MessageStructureObject;
+    expect(hasAttachment(multi('multipart/mixed', multi('multipart/related', html, marked)))).toBe(false);
+  });
+
+  it('Logo plus PDF: Bueroklammer', () => {
+    expect(hasAttachment(multi('multipart/mixed', multi('multipart/related', html, logo), pdf))).toBe(true);
+    expect(hasAttachment(multi('multipart/related', html, logo, pdf))).toBe(true);
+  });
+
+  it('Bild als normaler Anhang (nicht in multipart/related) zaehlt', () => {
+    expect(hasAttachment(multi('multipart/mixed', html, logo))).toBe(true);
   });
 });
