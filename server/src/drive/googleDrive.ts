@@ -9,7 +9,8 @@ import type { Store } from '../store.js';
  * drive.file: Mail-Studio sieht in Google Drive nur Dateien und Ordner, die es selbst angelegt hat.
  * Der Rest des Drives bleibt unsichtbar.
  */
-const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/drive.file'].join(' ');
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const SCOPES = ['openid', 'email', DRIVE_SCOPE].join(' ');
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
@@ -27,6 +28,8 @@ interface TokenResponse {
   refresh_token?: string;
   id_token?: string;
   expires_in: number;
+  /** Tatsaechlich erteilte Bereiche, durch Leerzeichen getrennt. */
+  scope?: string;
 }
 
 export interface DriveUpload {
@@ -130,6 +133,13 @@ export class GoogleDrive {
       redirect_uri: this.redirectUri,
       code_verifier: pending.verifier,
     });
+    // Google zeigt den Drive-Zugriff als abwaehlbares Kaestchen: ohne Haken fehlt der Bereich im Token.
+    if (!(token.scope ?? '').split(/\s+/).includes(DRIVE_SCOPE)) {
+      throw new HttpError(
+        403,
+        'Google hat den Zugriff auf Drive nicht erteilt. Bitte erneut verbinden und auf der Google-Seite das Kästchen für Google Drive anhaken.',
+      );
+    }
     if (!token.refresh_token)
       throw new HttpError(502, 'Google hat kein Refresh-Token geliefert. Bitte erneut verbinden.');
     const email = emailFromIdToken(token.id_token);
