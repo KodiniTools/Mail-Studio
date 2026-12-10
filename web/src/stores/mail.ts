@@ -299,6 +299,35 @@ export const useMailStore = defineStore('mail', () => {
     return runBulk((id, f, uids) => api.trashMany(id, f, uids));
   }
 
+  /** Endgueltig loeschen; nur im Papierkorb (der Server prueft das ebenfalls). */
+  function bulkDelete(): Promise<boolean> {
+    if (currentFolder.value?.specialUse !== '\\Trash') return Promise.resolve(false);
+    return runBulk((id, f, uids) => api.deleteMany(id, f, uids));
+  }
+
+  /** Leert den Papierkorb des aktuellen Kontos vollstaendig. */
+  async function emptyTrash(): Promise<boolean> {
+    const id = accountId.value;
+    if (!id || bulkBusy.value) return false;
+    const inTrash = currentFolder.value?.specialUse === '\\Trash';
+    bulkBusy.value = true;
+    error.value = null;
+    try {
+      await api.emptyTrash(id);
+      if (inTrash) {
+        closeMessage();
+        selection.value = new Set();
+      }
+      return true;
+    } catch (err) {
+      error.value = messageOf(err);
+      return false;
+    } finally {
+      bulkBusy.value = false;
+      await refresh();
+    }
+  }
+
   function bulkMove(destination: string): Promise<boolean> {
     if (!destination || destination === folder.value) return Promise.resolve(false);
     return runBulk((id, f, uids) => api.moveMany(id, f, uids, destination));
@@ -363,6 +392,8 @@ export const useMailStore = defineStore('mail', () => {
     clearSelection,
     bulkTrash,
     bulkMove,
+    bulkDelete,
+    emptyTrash,
     openCompose,
     closeCompose,
     clearError,

@@ -166,6 +166,19 @@ export const api = {
       json: { folder, uids },
       timeoutMs: 120_000,
     }),
+  /** Endgueltig loeschen; der Server erlaubt das nur im Papierkorb. */
+  deleteMany: (id: string, folder: string, uids: number[]) =>
+    request<{ ok: true; count: number }>(`accounts/${enc(id)}/messages/delete`, {
+      method: 'POST',
+      json: { folder, uids },
+      timeoutMs: 120_000,
+    }),
+  emptyTrash: (id: string) =>
+    request<{ ok: true; count: number }>(`accounts/${enc(id)}/trash/empty`, {
+      method: 'POST',
+      json: {},
+      timeoutMs: 120_000,
+    }),
   moveMany: (id: string, folder: string, uids: number[], destination: string) =>
     request<{ ok: true; count: number }>(`accounts/${enc(id)}/messages/move`, {
       method: 'POST',

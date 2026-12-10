@@ -154,4 +154,33 @@ describe('ImapService: Sammel-Aktionen', () => {
     await expect(imap.trashMessages(account, 'Trash', [7])).rejects.toMatchObject({ status: 400 });
     await imap.closeAll();
   });
+
+  it('endgueltig loeschen: nur im Papierkorb, per UID', async () => {
+    const { imap, created } = setup([], folders);
+    await expect(imap.deleteMessages(account, 'INBOX', [7])).rejects.toMatchObject({ status: 400 });
+    expect(created[0]!.messageDelete).not.toHaveBeenCalled();
+    await imap.deleteMessages(account, 'Trash', [7, 9]);
+    expect(created[0]!.messageDelete).toHaveBeenCalledWith([7, 9], { uid: true });
+    await imap.closeAll();
+  });
+
+  it('Papierkorb leeren: loescht alles im Trash-Ordner und meldet die Anzahl; leer = kein Befehl', async () => {
+    const { imap, created } = setup([], folders);
+    await imap.listFolders(account);
+    (created[0] as unknown as { mailbox: unknown }).mailbox = { exists: 12 };
+    await expect(imap.emptyTrash(account)).resolves.toBe(12);
+    expect(created[0]!.messageDelete).toHaveBeenCalledWith('1:*');
+    (created[0] as unknown as { mailbox: unknown }).mailbox = { exists: 0 };
+    await expect(imap.emptyTrash(account)).resolves.toBe(0);
+    expect(created[0]!.messageDelete).toHaveBeenCalledTimes(1);
+    await imap.closeAll();
+  });
+
+  it('lehnt der Server das Loeschen ab, wird das gemeldet', async () => {
+    const { imap, created } = setup([], folders);
+    await imap.listFolders(account);
+    created[0]!.messageDelete.mockResolvedValueOnce(false);
+    await expect(imap.deleteMessages(account, 'Trash', [1])).rejects.toMatchObject({ status: 502 });
+    await imap.closeAll();
+  });
 });
