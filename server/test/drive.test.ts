@@ -60,7 +60,9 @@ function fakeGoogle() {
       const p = new URLSearchParams(body);
       if (p.get('grant_type') === 'authorization_code') {
         expect(p.get('code_verifier')).toBeTruthy();
-        return json({ access_token: 'at-1', refresh_token: 'rt-geheim', id_token: idToken, expires_in: 3600 });
+        const scope =
+          p.get('code') === 'ohne-drive' ? 'openid email' : 'openid email https://www.googleapis.com/auth/drive.file';
+        return json({ access_token: 'at-1', refresh_token: 'rt-geheim', id_token: idToken, expires_in: 3600, scope });
       }
       return json({ access_token: 'at-2', expires_in: 3600 });
     }
@@ -165,6 +167,18 @@ describe('API: Google Drive', () => {
     // Falscher state wird abgelehnt, richtiger verbindet.
     const bad = await app.request('/api/oauth/google/callback?state=falsch&code=c', { redirect: 'manual' });
     expect(bad.headers.get('location')).toContain('drive=error');
+
+    // Kaestchen fuer Drive bei Google nicht angehakt: keine Verbindung, klare Meldung.
+    const start2 = await app.request('/api/oauth/google/start', { cookie, redirect: 'manual' });
+    const state2 = new URL(start2.headers.get('location')!).searchParams.get('state')!;
+    const noScope = await app.request(`/api/oauth/google/callback?state=${state2}&code=ohne-drive`, {
+      redirect: 'manual',
+    });
+    expect(noScope.headers.get('location')).toContain('drive=error');
+    expect(decodeURIComponent(noScope.headers.get('location')!.replace(/\+/g, ' '))).toContain('Kästchen');
+    const none = (await (await app.request('/api/drive/status', { cookie })).json()) as { connected: boolean };
+    expect(none.connected).toBe(false);
+
     const state = authUrl.searchParams.get('state')!;
     const ok = await app.request(`/api/oauth/google/callback?state=${state}&code=c`, { redirect: 'manual' });
     expect(ok.headers.get('location')).toContain('drive=ok');
