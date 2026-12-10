@@ -74,6 +74,20 @@ describe('hasAttachment (Bueroklammer in der Liste)', () => {
     expect(hasAttachment(multi('multipart/related', html, logo, pdf))).toBe(true);
   });
 
+  it('iPhone-Foto mit "inline" in multipart/mixed zaehlt, reiner Text nicht', () => {
+    const photo = {
+      type: 'image/jpeg',
+      disposition: 'inline',
+      dispositionParameters: { filename: 'PHOTO-1.jpg' },
+    } as unknown as MessageStructureObject;
+    const plain = { type: 'text/plain', disposition: 'inline' } as unknown as MessageStructureObject;
+    expect(hasAttachment(multi('multipart/mixed', plain, photo))).toBe(true);
+    expect(hasAttachment(multi('multipart/alternative', plain, html))).toBe(false);
+    expect(hasAttachment(plain)).toBe(false);
+    // Foto ohne Content-ID in multipart/related ist kein Logo, das im Text steht.
+    expect(hasAttachment(multi('multipart/related', html, photo))).toBe(true);
+  });
+
   it('Bild als normaler Anhang (nicht in multipart/related) zaehlt', () => {
     expect(hasAttachment(multi('multipart/mixed', html, logo))).toBe(true);
   });
