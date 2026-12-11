@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LogOut, Mail, Moon, PenLine, Settings, Sun } from 'lucide-vue-next';
+import { Hourglass, LogOut, Mail, Moon, PenLine, Receipt, Settings, Sun } from 'lucide-vue-next';
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
@@ -49,6 +49,22 @@ async function logout(): Promise<void> {
       <PenLine :size="17" :stroke-width="1.8" />
       <span class="hidden sm:inline">Neue E-Mail</span>
     </button>
+    <RouterLink
+      :to="{ name: 'followups' }"
+      class="btn btn-ghost btn-icon"
+      title="Nachfassen"
+      aria-label="Gesendete Mails ohne Antwort"
+    >
+      <Hourglass :size="19" :stroke-width="1.8" class="text-link" />
+    </RouterLink>
+    <RouterLink
+      :to="{ name: 'invoices' }"
+      class="btn btn-ghost btn-icon"
+      title="Zu zahlen"
+      aria-label="Rechnungen zu zahlen"
+    >
+      <Receipt :size="19" :stroke-width="1.8" class="text-link" />
+    </RouterLink>
     <RouterLink
       :to="{ name: 'accounts' }"
       class="btn btn-ghost btn-icon"

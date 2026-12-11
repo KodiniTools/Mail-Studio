@@ -2,6 +2,15 @@ import type {
   Account,
   AiRequest,
   AiResponse,
+  DigestResponse,
+  DriveSaveResult,
+  DriveStatus,
+  DriveSuggestion,
+  EventsResponse,
+  FollowupResponse,
+  Invoice,
+  InvoiceExtractResponse,
+  InvoiceInput,
   Folder,
   MailDesign,
   MeResponse,
@@ -157,12 +166,48 @@ export const api = {
       json: { folder, uids },
       timeoutMs: 120_000,
     }),
+  /** Endgueltig loeschen; der Server erlaubt das nur im Papierkorb. */
+  deleteMany: (id: string, folder: string, uids: number[]) =>
+    request<{ ok: true; count: number }>(`accounts/${enc(id)}/messages/delete`, {
+      method: 'POST',
+      json: { folder, uids },
+      timeoutMs: 120_000,
+    }),
+  emptyTrash: (id: string) =>
+    request<{ ok: true; count: number }>(`accounts/${enc(id)}/trash/empty`, {
+      method: 'POST',
+      json: {},
+      timeoutMs: 120_000,
+    }),
   moveMany: (id: string, folder: string, uids: number[], destination: string) =>
     request<{ ok: true; count: number }>(`accounts/${enc(id)}/messages/move`, {
       method: 'POST',
       json: { folder, uids, destination },
       timeoutMs: 120_000,
     }),
+  /** Gesendete Mails ohne Antwort seit mindestens days Tagen. */
+  followups: (id: string, days: number, signal?: AbortSignal) =>
+    request<FollowupResponse>(`accounts/${enc(id)}/followups?days=${days}`, { signal, timeoutMs: 120_000 }),
+  dismissFollowup: (id: string, messageId: string) =>
+    request<{ ok: true }>(`accounts/${enc(id)}/followups/dismiss`, { method: 'POST', json: { messageId } }),
+  driveStatus: (signal?: AbortSignal) => request<DriveStatus>('drive/status', { signal }),
+  driveStartUrl: () => `${API_BASE}oauth/google/start`,
+  driveDisconnect: () => request<{ ok: true }>('drive', { method: 'DELETE' }),
+  driveSuggest: (accountId: string, folder: string, uid: number, signal?: AbortSignal) =>
+    request<DriveSuggestion>('drive/suggest', {
+      method: 'POST',
+      json: { accountId, folder, uid },
+      signal,
+      timeoutMs: 120_000,
+    }),
+  /** Laedt die Anhaenge vom Mailserver und weiter nach Google Drive; grosse Dateien brauchen Zeit. */
+  driveSave: (input: {
+    accountId: string;
+    folder: string;
+    uid: number;
+    path: string;
+    items: { index: number; name: string }[];
+  }) => request<DriveSaveResult>('drive/save', { method: 'POST', json: input, timeoutMs: 170_000 }),
   send: (id: string, payload: unknown, files: File[]) => {
     const form = new FormData();
     form.set('payload', JSON.stringify(payload));
@@ -172,4 +217,33 @@ export const api = {
 
   ai: (input: AiRequest, signal?: AbortSignal) =>
     request<AiResponse>('ai/process', { method: 'POST', json: input, signal, timeoutMs: 150_000 }),
+  /** Zahlungsangaben aus Mail und Anhaengen auslesen (speichert nichts). */
+  extractInvoice: (accountId: string, folder: string, uid: number, signal?: AbortSignal) =>
+    request<InvoiceExtractResponse>('ai/invoice', {
+      method: 'POST',
+      json: { accountId, folder, uid },
+      signal,
+      timeoutMs: 150_000,
+    }),
+  /** Termine und Fristen aus Mail und Anhaengen. */
+  extractEvents: (accountId: string, folder: string, uid: number, signal?: AbortSignal) =>
+    request<EventsResponse>('ai/events', {
+      method: 'POST',
+      json: { accountId, folder, uid },
+      signal,
+      timeoutMs: 150_000,
+    }),
+  invoices: (signal?: AbortSignal) => request<{ invoices: Invoice[] }>('invoices', { signal }),
+  saveInvoice: (input: InvoiceInput) => request<{ invoice: Invoice }>('invoices', { method: 'POST', json: input }),
+  setInvoiceStatus: (id: string, status: Invoice['status']) =>
+    request<{ invoice: Invoice }>(`invoices/${enc(id)}`, { method: 'PATCH', json: { status } }),
+  deleteInvoice: (id: string) => request<{ ok: true }>(`invoices/${enc(id)}`, { method: 'DELETE' }),
+  /** Ueberblick ueber ungelesene Mails; Claude braucht bei 30 Mails laenger als bei einer. */
+  digest: (accountId: string, folder: string, limit: number, signal?: AbortSignal) =>
+    request<DigestResponse>('ai/digest', {
+      method: 'POST',
+      json: { accountId, folder, limit },
+      signal,
+      timeoutMs: 170_000,
+    }),
 };

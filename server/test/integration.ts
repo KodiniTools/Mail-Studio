@@ -220,6 +220,60 @@ async function main(): Promise<void> {
     assert.equal((await api(`/api/accounts/${id}/messages/${top.uid}/attachments/9?folder=INBOX`)).status, 404);
     step('Anhang byte-genau, nur als Download ausgeliefert');
 
+    // Ueberblick: nur ungelesene Mails, nur Text, ohne etwas als gelesen zu markieren.
+    const unseenBefore = (await api(`/api/accounts/${id}/folders`)).json.folders.find((f: any) => f.path === 'INBOX')
+      .unseen as number;
+    assert.ok(unseenBefore >= 2, `zu wenige ungelesene Testmails: ${unseenBefore}`);
+    app.ai.reply = (prompt) => {
+      const text = prompt.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+      const ids = [...text.matchAll(/<email id="(\d+)">/g)].map((x) => Number(x[1]));
+      return JSON.stringify(
+        ids.map((i, n) => ({
+          id: i,
+          kategorie: n === 0 ? 'antwort' : 'info',
+          zusammenfassung: `Mail ${i}`,
+          aktion: n === 0 ? 'antworten' : '',
+          verdacht: false,
+        })),
+      );
+    };
+    const digest = await api('/api/ai/digest', { method: 'POST', json: { accountId: id, folder: 'INBOX', limit: 3 } });
+    assert.equal(digest.status, 200, digest.text);
+    assert.equal(digest.json.totalUnseen, unseenBefore);
+    assert.equal(digest.json.items.length, Math.min(3, unseenBefore));
+    const first = digest.json.items[0];
+    assert.equal(first.uid, top.uid);
+    assert.equal(first.category, 'antwort');
+    assert.equal(first.subject, 'Offerte Küche');
+    assert.equal(first.from.address, 'kundin@example.org');
+    assert.equal(first.hasAttachments, true);
+    const digestPrompt = app.ai.prompts.at(-1)!;
+    const digestText = digestPrompt.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+    assert.match(digestText, /anbei die Offerte\./);
+    assert.ok(
+      !digestPrompt.content.some((b) => b.type === 'document' || b.type === 'image'),
+      'Ueberblick darf keine Anhaenge senden',
+    );
+    assert.doesNotMatch(digestText, /%PDF/);
+    const unseenAfter = (await api(`/api/accounts/${id}/folders`)).json.folders.find((f: any) => f.path === 'INBOX')
+      .unseen as number;
+    assert.equal(unseenAfter, unseenBefore, 'Ueberblick hat Mails als gelesen markiert');
+    app.ai.reply = 'kein json';
+    assert.equal((await api('/api/ai/digest', { method: 'POST', json: { accountId: id } })).status, 502);
+    app.ai.reply = 'Betreff: Anfrage Fenster\n\nGuten Tag\n\nbitte um Offerte.';
+    const composed = await api('/api/ai/process', {
+      method: 'POST',
+      json: { action: 'compose', accountId: id, instruction: 'Offerte Fenster anfragen' },
+    });
+    assert.deepEqual(
+      [composed.json.subject, composed.json.text],
+      ['Anfrage Fenster', 'Guten Tag\n\nbitte um Offerte.'],
+    );
+    app.ai.reply = 'KI-Antwort';
+    step(
+      `Ueberblick ueber ${digest.json.items.length} von ${unseenBefore} ungelesenen Mails (nur Text, bleibt ungelesen); neue Mail aus Stichworten`,
+    );
+
     assert.equal(m.seen, false);
     assert.equal(
       (
@@ -289,6 +343,27 @@ async function main(): Promise<void> {
       'Antwort gesendet: Umschlag, Kopfzeilen, Anhang mit Umlaut, Ablage in Gesendet, Original als beantwortet markiert',
     );
 
+    // Nachfassen: die eben gesendete Mail ist zu jung; mit 0 Tagen waere sie dabei, aber das erlaubt die API nicht.
+    const follow = await api(`/api/accounts/${id}/followups?days=1`);
+    assert.equal(follow.status, 200, follow.text);
+    assert.equal(follow.json.sentFolder, 'Sent');
+    assert.ok(Array.isArray(follow.json.items));
+    assert.equal(
+      follow.json.items.some((i: any) => i.subject.includes('Offerte')),
+      false,
+      'frisch gesendete Mail darf noch nicht zum Nachfassen erscheinen',
+    );
+    assert.equal((await api(`/api/accounts/${id}/followups?days=0`)).status, 400);
+    const sources = await app.ctx.imap.followupSources(
+      app.ctx.store.getAccount(id)!,
+      30,
+      new Date(Date.now() + 10 * 86_400_000),
+    );
+    const mine = sources.sent.find((m) => m.subject.includes('Offerte'));
+    assert.ok(mine?.messageId, 'gesendete Mail mit Message-ID gefunden');
+    assert.ok(mine.refs.length > 0, 'Antwort verweist per In-Reply-To/References auf das Original');
+    step('Nachfassen: Gesendet und Posteingang per Kopfdaten gelesen, frische Mail noch nicht gelistet');
+
     const fwd = new FormData();
     fwd.set(
       'payload',
@@ -320,6 +395,14 @@ async function main(): Promise<void> {
     assert.match(trash.json.error, /Verschieben nach "Trash" abgelehnt/);
     assert.equal((await api(`/api/accounts/${id}/messages?folder=INBOX&q=Offerte`)).json.total, 1);
     step('abgelehntes Verschieben wird gemeldet, Mail bleibt erhalten');
+
+    const hardDelete = await api(`/api/accounts/${id}/messages/delete`, {
+      method: 'POST',
+      json: { folder: 'INBOX', uids: [top.uid] },
+    });
+    assert.equal(hardDelete.status, 400, hardDelete.text);
+    assert.equal((await api(`/api/accounts/${id}/messages?folder=INBOX&q=Offerte`)).json.total, 1);
+    step('endgueltig loeschen ausserhalb des Papierkorbs -> 400, Mail bleibt erhalten');
 
     const stored = app.ctx.store.getAccount(id)!;
     await app.ctx.imap.moveMessage(stored, 'INBOX', top.uid, sentFolder);

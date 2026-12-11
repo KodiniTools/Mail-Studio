@@ -3,11 +3,15 @@ import type { AppContext } from './app.js';
 import type { AppConfig } from './config.js';
 import { HttpError } from './errors.js';
 import { ImapService, type MailAuth } from './mail/imap.js';
+import { GoogleDrive } from './drive/googleDrive.js';
 import { MicrosoftOAuth } from './mail/oauthMicrosoft.js';
 import { Store, type StoredAccount } from './store.js';
 
 /** Verdrahtet alle Dienste. Tests koennen einzelne Teile ueber overrides ersetzen. */
-export function createContext(config: AppConfig, overrides: { ai?: AiRunner } = {}): AppContext {
+export function createContext(
+  config: AppConfig,
+  overrides: { ai?: AiRunner; driveFetch?: typeof fetch } = {},
+): AppContext {
   const store = new Store(config.dataDir, config.masterKey);
   const msOauth = new MicrosoftOAuth(config, store);
 
@@ -22,5 +26,6 @@ export function createContext(config: AppConfig, overrides: { ai?: AiRunner } = 
 
   const imap = new ImapService({ resolveAuth, tlsInsecure: config.mailTlsInsecure });
   const ai = overrides.ai ?? new ClaudeRunner(config.anthropicApiKey, config.anthropicModel);
-  return { config, store, imap, msOauth, ai, resolveAuth };
+  const drive = new GoogleDrive(config, store, overrides.driveFetch);
+  return { config, store, imap, msOauth, ai, resolveAuth, drive };
 }

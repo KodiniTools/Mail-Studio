@@ -13,7 +13,13 @@ Privater Web-Mailclient für den eigenen VPS: mehrere Postfächer verbinden, E-M
 | Konten | Beliebig viele Postfächer, einzeln pausierbar (Zugangsdaten bleiben gespeichert): Gmail (App-Passwort), Outlook / Microsoft 365 (Anmeldung bei Microsoft, OAuth 2), eigene Domain über IMAP/SMTP (z. B. Hostinger) |
 | Lesen | Live per IMAP aus dem Postfach. Auf dem VPS liegt keine Mail-Datenbank; geöffnete Mails bleiben höchstens 5 Minuten im Arbeitsspeicher |
 | Anhänge | PDF, Bilder und Textdateien öffnen direkt in der App, alles andere als Download |
-| Claude | Zusammenfassen, Antwort entwerfen, überarbeiten, übersetzen, Anhänge auswerten (PDF, Bilder, Text). Claude sendet nie selbst |
+| Claude | Zusammenfassen, Antwort entwerfen, neue Mail aus Stichworten schreiben, überarbeiten, übersetzen, Anhänge auswerten (PDF, Bilder, Text). Claude sendet nie selbst |
+| Überblick | Sortiert die neuesten ungelesenen Mails eines Ordners nach „Braucht eine Antwort“, „Zu erledigen“, „Zur Kenntnis“ und „Werbung“, mit Warnung bei Betrugsverdacht. Die Mails bleiben ungelesen |
+| Rechnungen | „Rechnung auslesen“ holt Betrag, IBAN, Referenz und Fälligkeit aus Mail und PDF (auch QR-Rechnung) in die Liste „Zu zahlen“. Warnt bei falscher Prüfziffer, mehreren IBAN, und wenn ein Absender plötzlich eine andere IBAN nennt als bei früheren Rechnungen |
+| Termine | „Termine und Fristen“ sucht Termine und Fristen in Mail und Anhang. „In Kalender“ lädt eine .ics-Datei für Outlook, Apple oder Google Kalender, mit Erinnerung. Auch für die Fälligkeit offener Rechnungen |
+| Nachfassen | Listet gesendete Mails der letzten 60 Tage, auf die seit 3/5/7/14 Tagen keine Antwort kam. „Erinnerung entwerfen“ öffnet eine von Claude vorformulierte Nachfass-Mail an dieselben Empfänger, „Erledigt“ blendet eine Mail dauerhaft aus |
+| Papierkorb | Löschen verschiebt in den Papierkorb. Nur dort gibt es „Endgültig löschen“ für markierte Mails und „Papierkorb leeren“, jeweils mit Rückfrage |
+| Google Drive | „In Drive“ speichert Anhänge einer Mail in den Ordner „Mail-Studio“ im eigenen Drive. Claude schlägt Unterordner und Dateinamen vor, beides lässt sich ändern. Mehrere Mails in der Liste anhaken und „In Drive“ wählen speichert die Anhänge aller markierten Mails in einem Durchgang (bis 25 Mails, je ein Vorschlag pro Mail). Mails, deren Anhänge schon in Drive liegen, sind in der Liste grün hinterlegt und werden beim Sammelspeichern übersprungen. Die App sieht nur Dateien, die sie selbst angelegt hat |
 | Senden | Neu, Antworten, Allen antworten, Weiterleiten (mit Original-Anhängen), eigene Anhänge bis 25 MB |
 | Zugang | Passwort + 6-stelliger Code (TOTP), Sitzung als HttpOnly-Cookie |
 
@@ -138,6 +144,22 @@ pm2 restart mail-studio --update-env
 
 `MS_TENANT=common` erlaubt Geschäfts- und Privatkonten. Nur Privatkonten: `consumers`.
 
+**Google Drive (optional):** Eine Verbindung für die ganze App, unabhängig von den Postfächern. Einmalig in der Google Cloud anlegen:
+
+1. `console.cloud.google.com` → neues Projekt → „APIs und Dienste“ → Bibliothek → **Google Drive API** aktivieren
+2. „OAuth-Zustimmungsbildschirm“: Nutzertyp „Extern“, Bereich `.../auth/drive.file` hinzufügen. Danach **„App veröffentlichen“** (Status „In Produktion“), sonst läuft die Verbindung nach 7 Tagen ab. Für `drive.file` ist keine Google-Prüfung nötig
+3. „Anmeldedaten“ → OAuth-Client-ID → Typ **Webanwendung**, autorisierte Weiterleitungs-URI: `https://mail.kodinitools.com/api/oauth/google/callback`
+4. Auf dem Server eintragen und neu starten:
+
+```bash
+cd /var/www/mail-studio/server
+grep -q '^GOOGLE_CLIENT_ID=' .env || printf 'GOOGLE_CLIENT_ID=\nGOOGLE_CLIENT_SECRET=\n' >> .env
+sed -i 's|^GOOGLE_CLIENT_ID=.*|GOOGLE_CLIENT_ID=CLIENT-ID|; s|^GOOGLE_CLIENT_SECRET=.*|GOOGLE_CLIENT_SECRET=CLIENT-SECRET|' .env
+pm2 restart mail-studio --update-env
+```
+
+5. In der App unter Konten → „Google Drive verbinden“. Danach erscheint bei Mails mit Anhang der Knopf „In Drive“.
+
 **Pausieren und Entfernen:** „Pausieren“ nimmt ein Konto aus dem Postfach, behält aber die Zugangsdaten; „Aktivieren“ holt es mit einem Klick zurück. „Entfernen“ löscht das Konto samt Zugangsdaten endgültig.
 
 ## Sicherheit
@@ -148,6 +170,8 @@ pm2 restart mail-studio --update-env
 - **Mail-HTML** wird serverseitig bereinigt und im Browser in einem `iframe` mit `sandbox` und eigener Content-Security-Policy gezeigt: keine Skripte, kein Zugriff auf die App. Externe Bilder (Zählpixel) lädt die App erst auf Klick.
 - **Anhänge** liefert der Server immer als Download ohne Typ aus. Die Vorschau erzeugt das Frontend nur für PDF, PNG/JPEG/GIF/WebP und Text. HTML und SVG werden nie gerendert.
 - **Claude:** Mailinhalte gelten im Prompt als Daten, nicht als Anweisungen. Claude hat keine Werkzeuge und kann nichts senden. Anhänge gehen nur an die API, wenn „Anhänge mitschicken“ oder „Anhänge auswerten“ gewählt ist.
+- **Überblick:** überträgt nur den Textteil von höchstens 30 ungelesenen Mails (je bis 1500 Zeichen), nie Anhänge. Absender, Betreff und Datum in der Ergebnisliste stammen vom Mailserver, nicht aus der Antwort von Claude. Kosten mit Claude Sonnet etwa 3 US-Cent pro Überblick mit 15 Mails.
+- **Rechnungen:** Die Liste „Zu zahlen“ liegt in `server/data/store.json` (Rechte `600`). IBAN-Prüfziffer, Vergleich mit früheren IBAN desselben Absenders und QR-Referenz prüft der Server selbst, nicht Claude. Die App zahlt nichts, sie zeigt nur an.
 - **Datenschutz:** Was an Claude geschickt wird (Mailtext, gewählte Anhänge), verlässt den VPS Richtung Anthropic-API. Alles andere bleibt zwischen Browser, VPS und Mailanbieter.
 
 ## Tests und Codequalität
@@ -175,9 +199,13 @@ server/src
   mail/imap.ts                   Verbindungen, Ordner, Listen, Nachrichten, Verschieben
   mail/smtp.ts                   MIME-Aufbau und Versand
   mail/sanitize.ts               Bereinigung von Mail-HTML
+  mail/followup.ts               Nachfassen: welche gesendete Mail als unbeantwortet gilt
   mail/oauthMicrosoft.ts         Microsoft-Anmeldung, Token-Erneuerung
   ai/claude.ts                   Prompt-Aufbau, Auswahl der Anhänge, API-Aufruf
-  routes/                        auth, accounts, mail, ai, oauth
+  ai/digest.ts                   Überblick: Prompt und Prüfung der Antwort
+  ai/invoice.ts                  Rechnungen: Prompt, IBAN-Prüfung, Warnungen
+  ai/events.ts                   Termine und Fristen: Prompt und Prüfung der Antwort
+  routes/                        auth, accounts, mail, ai, invoices, oauth
   cli/setup.ts                   npm run setup
 web/src
   api.ts, types.ts, utils.ts     API-Client mit Timeout/Abbruch, Typen, Hilfsfunktionen

@@ -1,11 +1,26 @@
 <script setup lang="ts">
-import { Copy, FileSearch, Languages, LoaderCircle, MessageSquareReply, Sparkles, Square, X } from 'lucide-vue-next';
+import {
+  CalendarPlus,
+  Copy,
+  FileSearch,
+  HardDrive,
+  Languages,
+  LoaderCircle,
+  MessageSquareReply,
+  Receipt,
+  Sparkles,
+  Square,
+  X,
+} from 'lucide-vue-next';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { api, ApiError } from '@/api';
 import type { AiAction, AiResponse, MessageDetail } from '@/types';
+import EventsCard from './EventsCard.vue';
+import InvoiceCard from './InvoiceCard.vue';
 
-const props = defineProps<{ accountId: string; message: MessageDetail }>();
-const emit = defineEmits<{ close: []; useAsReply: [text: string] }>();
+/** driveEnabled: Google Drive ist eingerichtet; dann gibt es „Anhänge in Drive“. */
+const props = defineProps<{ accountId: string; message: MessageDetail; driveEnabled?: boolean }>();
+const emit = defineEmits<{ close: []; useAsReply: [text: string]; drive: [] }>();
 
 const instruction = ref('');
 const tone = ref('');
@@ -16,6 +31,9 @@ const error = ref<string | null>(null);
 const result = ref<AiResponse | null>(null);
 const resultAction = ref<AiAction | null>(null);
 const copied = ref(false);
+/** Rechnungs-Auswertung: eigene Karte mit eigener Anfrage. Neuer Klick = neue Auswertung. */
+const invoiceRun = ref(0);
+const eventsRun = ref(0);
 let controller: AbortController | null = null;
 
 const realAttachments = computed(() => props.message.attachments.filter((a) => !a.inline));
@@ -30,6 +48,8 @@ watch(
     busy.value = null;
     // Standard: Anhaenge mitschicken, damit Antworten ihren Inhalt beruecksichtigen.
     includeAttachments.value = realAttachments.value.length > 0;
+    invoiceRun.value = 0;
+    eventsRun.value = 0;
   },
 );
 onBeforeUnmount(() => controller?.abort());
@@ -148,7 +168,26 @@ async function copy(): Promise<void> {
         >
           <FileSearch :size="15" :stroke-width="1.8" /> Anhänge auswerten
         </button>
+        <button class="btn btn-sm" @click="invoiceRun += 1">
+          <Receipt :size="15" :stroke-width="1.8" /> Rechnung auslesen
+        </button>
+        <button class="btn btn-sm" @click="eventsRun += 1">
+          <CalendarPlus :size="15" :stroke-width="1.8" /> Termine und Fristen
+        </button>
+        <button
+          v-if="driveEnabled"
+          class="btn btn-sm col-span-2"
+          :disabled="realAttachments.length === 0"
+          :title="realAttachments.length === 0 ? 'Diese Mail hat keine Anhänge' : 'Mit Vorschlag für Ordner und Namen'"
+          data-test="ai-drive"
+          @click="emit('drive')"
+        >
+          <HardDrive :size="15" :stroke-width="1.8" /> Anhänge in Drive speichern
+        </button>
       </div>
+
+      <EventsCard v-if="eventsRun > 0" :key="`ev-${eventsRun}`" :account-id="accountId" :message="message" />
+      <InvoiceCard v-if="invoiceRun > 0" :key="invoiceRun" :account-id="accountId" :message="message" />
 
       <div v-if="busy" class="notice flex items-center gap-2" aria-live="polite">
         <LoaderCircle :size="17" class="spin" />

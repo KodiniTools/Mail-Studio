@@ -3,6 +3,7 @@ import { simpleParser, type ParsedMail } from 'mailparser';
 import { HttpError } from '../errors.js';
 import { MessageCache } from './messageCache.js';
 import type { ServerEndpoint, StoredAccount } from '../store.js';
+import { parseMessageIds, type ReceivedMail, type SentMail } from './followup.js';
 
 export type MailAuth = { user: string; pass: string } | { user: string; accessToken: string };
 
@@ -31,6 +32,13 @@ export interface MessageSummary {
   answered: boolean;
   hasAttachments: boolean;
   size: number;
+  /** Message-ID aus dem Kopf; bleibt ueber Ordner hinweg gleich (anders als die UID). */
+  messageId: string | null;
+}
+
+export interface UnseenText extends MessageSummary {
+  /** Textteil der Mail, gekuerzt. Anhaenge werden dafuer nicht geladen. */
+  text: string;
 }
 
 export interface MessagePage {
@@ -113,18 +121,56 @@ export function isTransientConnectError(err: unknown): boolean {
   return e?.authenticationFailed !== true && typeof e?.code === 'string' && TRANSIENT_CODES.has(e.code);
 }
 
-function hasAttachment(node: MessageStructureObject | undefined): boolean {
+/**
+ * Bueroklammer in der Mailliste, aus der BODYSTRUCTURE (ohne die Mail zu laden).
+ * Bilder mit Content-ID unterhalb von multipart/related sind eingebettet (Logo, Signatur) und zaehlen
+ * nicht: dieselbe Regel wie isEmbeddedPart in der Leseansicht, damit Liste und Mail uebereinstimmen.
+ */
+export function hasAttachment(node: MessageStructureObject | undefined, inRelated = false): boolean {
   if (!node) return false;
-  if (node.childNodes?.length) return node.childNodes.some(hasAttachment);
-  if (node.disposition?.toLowerCase() === 'attachment') return true;
   const type = node.type?.toLowerCase() ?? '';
-  const named = Boolean(node.dispositionParameters?.filename ?? node.parameters?.name);
-  return named && !type.startsWith('text/') && node.disposition?.toLowerCase() !== 'inline';
+  if (node.childNodes?.length) {
+    const related = inRelated || type === 'multipart/related';
+    return node.childNodes.some((child) => hasAttachment(child, related));
+  }
+  if (inRelated && node.id && type.startsWith('image/')) return false;
+  if (node.disposition?.toLowerCase() === 'attachment') return true;
+  // Wie mailparser in der Leseansicht: jeder Nicht-Text-Teil ist ein Anhang, auch mit "inline"
+  // (iPhone und Apple Mail schicken Fotos und PDFs so) und auch ohne Dateinamen.
+  return type !== '' && !type.startsWith('text/') && !type.startsWith('multipart/');
 }
 
 function toAddress(a: { name?: string; address?: string } | undefined): AddressInfo | null {
   if (!a?.address) return null;
   return { name: a.name ?? '', address: a.address };
+}
+
+/** Sucht den Textteil einer Mail: bevorzugt text/plain, sonst text/html. */
+export function findTextPart(root: MessageStructureObject | undefined): { part: string; html: boolean } | null {
+  let plain: string | null = null;
+  let html: string | null = null;
+  const walk = (node: MessageStructureObject | undefined): void => {
+    if (!node) return;
+    if (node.childNodes?.length) {
+      node.childNodes.forEach(walk);
+      return;
+    }
+    if (node.disposition?.toLowerCase() === 'attachment') return;
+    const type = node.type?.toLowerCase();
+    // Einteilige Mails haben keine Teilnummer; der Inhalt ist dann Teil "1".
+    if (type === 'text/plain' && plain === null) plain = node.part ?? '1';
+    else if (type === 'text/html' && html === null) html = node.part ?? '1';
+  };
+  walk(root);
+  if (plain !== null) return { part: plain, html: false };
+  if (html !== null) return { part: html, html: true };
+  return null;
+}
+
+async function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  return Buffer.concat(chunks);
 }
 
 function toSummary(msg: FetchMessageObject): MessageSummary {
@@ -142,6 +188,7 @@ function toSummary(msg: FetchMessageObject): MessageSummary {
     answered: flags.has('\\Answered'),
     hasAttachments: hasAttachment(msg.bodyStructure),
     size: msg.size ?? 0,
+    messageId: env?.messageId || null,
   };
 }
 
@@ -335,6 +382,108 @@ export class ImapService {
     });
   }
 
+  /**
+   * Die neuesten ungelesenen Mails eines Ordners samt Textteil.
+   * Laedt keine Anhaenge und markiert nichts als gelesen (imapflow liest per PEEK).
+   */
+  async listUnseenTexts(
+    account: StoredAccount,
+    folder: string,
+    limit: number,
+    maxChars: number,
+    toText: (html: string) => string,
+  ): Promise<{ total: number; items: UnseenText[] }> {
+    return this.withMailbox(account, folder, async (client) => {
+      const found = await client.search({ seen: false, deleted: false }, { uid: true });
+      const all = (found || []).slice().sort((a, b) => b - a);
+      const uids = all.slice(0, limit);
+      if (uids.length === 0) return { total: 0, items: [] };
+
+      // Erst alle Kopfdaten einsammeln: waehrend fetch() laeuft, darf kein zweiter Befehl gesendet werden.
+      const heads: { summary: MessageSummary; text: ReturnType<typeof findTextPart> }[] = [];
+      const fields = { uid: true, envelope: true, flags: true, bodyStructure: true, internalDate: true, size: true };
+      for await (const msg of client.fetch(uids, fields, { uid: true })) {
+        heads.push({ summary: toSummary(msg), text: findTextPart(msg.bodyStructure) });
+      }
+      heads.sort((a, b) => b.summary.uid - a.summary.uid);
+
+      const items: UnseenText[] = [];
+      for (const head of heads) {
+        let text = '';
+        if (head.text) {
+          const dl = await client.download(String(head.summary.uid), head.text.part, {
+            uid: true,
+            maxBytes: 96 * 1024,
+          });
+          if (dl.content) {
+            const raw = (await readStream(dl.content)).toString('utf8');
+            text = (head.text.html ? toText(raw) : raw)
+              .replace(/\r\n/g, '\n')
+              .replace(/\n{3,}/g, '\n\n')
+              .trim();
+          }
+        }
+        items.push({ ...head.summary, text: text.length > maxChars ? `${text.slice(0, maxChars)} [...]` : text });
+      }
+      return { total: all.length, items };
+    });
+  }
+
+  /**
+   * Gesendete und empfangene Mails der letzten sinceDays Tage fuer das Nachfassen:
+   * nur Kopfdaten (Umschlag und References), keine Inhalte.
+   */
+  async followupSources(
+    account: StoredAccount,
+    sinceDays: number,
+    now: Date = new Date(),
+  ): Promise<{ sentFolder: string | null; sent: SentMail[]; received: ReceivedMail[] }> {
+    const { sent: sentFolder } = await this.special(account);
+    if (!sentFolder) return { sentFolder: null, sent: [], received: [] };
+    const since = new Date(now.getTime() - sinceDays * 24 * 60 * 60 * 1000);
+    const fields = { uid: true, envelope: true, internalDate: true, headers: ['references'] };
+
+    const collect = async <T>(folder: string, max: number, map: (msg: FetchMessageObject) => T): Promise<T[]> =>
+      this.withMailbox(account, folder, async (client) => {
+        const found = await client.search({ since, deleted: false }, { uid: true });
+        const uids = (found || [])
+          .slice()
+          .sort((a, b) => b - a)
+          .slice(0, max);
+        const out: T[] = [];
+        if (uids.length) for await (const msg of client.fetch(uids, fields, { uid: true })) out.push(map(msg));
+        return out;
+      });
+
+    const refsOf = (msg: FetchMessageObject): string[] => [
+      ...parseMessageIds(msg.envelope?.inReplyTo),
+      ...parseMessageIds(msg.headers?.toString('utf8')),
+    ];
+    const dateOf = (msg: FetchMessageObject): string | null => {
+      const d = msg.envelope?.date ?? msg.internalDate;
+      return d ? new Date(d).toISOString() : null;
+    };
+    const addresses = (list: { name?: string; address?: string }[] | undefined) =>
+      (list ?? []).flatMap((a) => (a.address ? [{ name: a.name ?? '', address: a.address }] : []));
+
+    const sent = await collect(sentFolder, 300, (msg) => ({
+      uid: msg.uid,
+      messageId: msg.envelope?.messageId ?? null,
+      subject: msg.envelope?.subject ?? '',
+      date: dateOf(msg),
+      to: addresses(msg.envelope?.to),
+      cc: addresses(msg.envelope?.cc),
+      refs: refsOf(msg),
+    }));
+    const received = await collect('INBOX', 2000, (msg) => ({
+      from: msg.envelope?.from?.[0]?.address ?? '',
+      subject: msg.envelope?.subject ?? '',
+      date: dateOf(msg),
+      refs: refsOf(msg),
+    }));
+    return { sentFolder, sent, received };
+  }
+
   private cacheKey(accountId: string, folder: string, uid: number): string {
     return `${accountId}\u0000${folder}\u0000${uid}`;
   }
@@ -387,6 +536,42 @@ export class ImapService {
     if (!trash) throw new HttpError(400, 'Kein Papierkorb-Ordner auf dem Server gefunden.');
     if (trash === folder) throw new HttpError(400, 'Die Nachrichten liegen bereits im Papierkorb.');
     await this.moveMessages(account, folder, uids, trash);
+  }
+
+  /**
+   * Loescht Nachrichten endgueltig. Nur im Papierkorb erlaubt: ueberall sonst fuehrt der Weg
+   * ueber trashMessages, damit ein Versehen rueckgaengig gemacht werden kann.
+   */
+  async deleteMessages(account: StoredAccount, folder: string, uids: number[]): Promise<void> {
+    if (uids.length === 0) return;
+    const { trash } = await this.special(account);
+    if (!trash || trash !== folder) {
+      throw new HttpError(400, 'Endgültig löschen geht nur im Papierkorb.');
+    }
+    await this.withMailbox(account, folder, async (client) => {
+      // imapflow meldet abgelehnte Befehle als false statt als Ausnahme.
+      if (!(await client.messageDelete(uids, { uid: true }))) {
+        throw new HttpError(502, 'Der Mailserver hat das endgültige Löschen abgelehnt.');
+      }
+    });
+    for (const uid of uids) this.cache.delete(this.cacheKey(account.id, folder, uid));
+  }
+
+  /** Loescht alle Nachrichten im Papierkorb endgueltig. Gibt die Anzahl zurueck. */
+  async emptyTrash(account: StoredAccount): Promise<number> {
+    const { trash } = await this.special(account);
+    if (!trash) throw new HttpError(400, 'Kein Papierkorb-Ordner auf dem Server gefunden.');
+    const count = await this.withMailbox(account, trash, async (client) => {
+      const exists = typeof client.mailbox === 'object' ? client.mailbox.exists : 0;
+      if (exists === 0) return 0;
+      if (!(await client.messageDelete('1:*'))) {
+        throw new HttpError(502, 'Der Mailserver hat das Leeren des Papierkorbs abgelehnt.');
+      }
+      return exists;
+    });
+    const prefix = `${account.id}\u0000${trash}\u0000`;
+    this.cache.deleteWhere((key) => key.startsWith(prefix));
+    return count;
   }
 
   async moveMessage(account: StoredAccount, folder: string, uid: number, destination: string): Promise<void> {

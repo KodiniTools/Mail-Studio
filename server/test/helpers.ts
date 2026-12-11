@@ -16,9 +16,11 @@ export class FakeAi implements AiRunner {
   isConfigured(): boolean {
     return true;
   }
+  /** Tests koennen die Antwort ersetzen, auch abhaengig vom Prompt. */
+  reply: string | ((prompt: BuiltPrompt) => string) = 'KI-Antwort';
   run(prompt: BuiltPrompt): Promise<string> {
     this.prompts.push(prompt);
-    return Promise.resolve('KI-Antwort');
+    return Promise.resolve(typeof this.reply === 'function' ? this.reply(prompt) : this.reply);
   }
 }
 
@@ -35,7 +37,10 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
-export async function startTestApp(env: Record<string, string> = {}): Promise<TestApp> {
+export async function startTestApp(
+  env: Record<string, string> = {},
+  opts: { driveFetch?: typeof fetch } = {},
+): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mail-studio-test-'));
   const config = loadConfig({
     APP_BASE_URL: 'http://localhost:3090',
@@ -46,7 +51,7 @@ export async function startTestApp(env: Record<string, string> = {}): Promise<Te
     ...env,
   });
   const ai = new FakeAi();
-  const ctx = createContext(config, { ai });
+  const ctx = createContext(config, { ai, driveFetch: opts.driveFetch });
   const totpSecret = generateTotpSecret();
   ctx.store.setAuth({
     passwordHash: hashPassword(PASSWORD),

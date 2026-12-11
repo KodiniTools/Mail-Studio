@@ -15,10 +15,18 @@ import {
 } from '../mail/branded.js';
 import { htmlToPlainText, sanitizeMailHtml } from '../mail/sanitize.js';
 import { buildMail, sendBuiltMail, type OutgoingAttachment } from '../mail/smtp.js';
-import type { StoredAccount } from '../store.js';
+import { normalizeMessageId, type StoredAccount } from '../store.js';
 import { designSchema } from './accounts.js';
+import { findUnanswered } from '../mail/followup.js';
 
 const MAX_OUTGOING_BYTES = 25 * 1024 * 1024;
+
+const followupQuery = z.object({
+  /** Erst nach so vielen Tagen ohne Antwort nachfassen. */
+  days: z.coerce.number().int().min(1).max(60).default(5),
+  /** So weit zurueck werden gesendete Mails betrachtet. */
+  within: z.coerce.number().int().min(7).max(180).default(60),
+});
 
 const previewSchema = z.object({
   body: z.string().max(500_000),
@@ -66,6 +74,15 @@ function addresses(obj: AddressObject | AddressObject[] | undefined): AddressInf
   return list.flatMap((o) => o.value.flatMap((v) => (v.address ? [{ name: v.name ?? '', address: v.address }] : [])));
 }
 
+/**
+ * Eingebettet (z. B. Logo in der Signatur) statt echter Anhang. mailparser markiert jeden Teil mit
+ * Content-ID unterhalb von multipart/related als "related", auch PDFs: manche Absender verpacken
+ * Rechnungen so. Als eingebettet gelten deshalb nur Bilder; alles andere bleibt ein Anhang.
+ */
+export function isEmbeddedPart(a: { related?: boolean; contentType?: string }): boolean {
+  return a.related === true && (a.contentType ?? '').toLowerCase().startsWith('image/');
+}
+
 export function attachmentName(parsed: ParsedMail, index: number): string {
   return parsed.attachments[index]?.filename || `anhang-${index + 1}`;
 }
@@ -106,7 +123,7 @@ function toDetail(msg: CachedMessage, folder: string, uid: number, allowRemoteIm
       filename: attachmentName(parsed, index),
       contentType: a.contentType || 'application/octet-stream',
       size: a.size,
-      inline: a.related === true,
+      inline: isEmbeddedPart(a),
     })),
   };
 }
@@ -141,10 +158,40 @@ export function mailRoutes(ctx: AppContext): Router {
     res.json({ folders: await mailCall(() => ctx.imap.listFolders(acc)) });
   });
 
+  // Nachfassen: gesendete Mails ohne Antwort. Liest nur Kopfdaten aus Gesendet und Posteingang.
+  router.get('/followups', async (req, res) => {
+    const acc = account(req);
+    const q = followupQuery.parse(req.query);
+    const now = new Date();
+    const src = await mailCall(() => ctx.imap.followupSources(acc, q.within, now));
+    const items = findUnanswered(src.sent, src.received, {
+      ownEmail: acc.email,
+      minDays: q.days,
+      now,
+      dismissed: ctx.store.dismissedFollowups(acc.id),
+    });
+    res.json({ sentFolder: src.sentFolder, items: items.slice(0, 100) });
+  });
+
+  router.post('/followups/dismiss', (req, res) => {
+    const acc = account(req);
+    const body = z.object({ messageId: z.string().min(3).max(998) }).parse(req.body);
+    ctx.store.dismissFollowup(acc.id, body.messageId);
+    res.json({ ok: true });
+  });
+
   router.get('/messages', async (req, res) => {
     const acc = account(req);
     const q = listQuery.parse(req.query);
-    res.json(await mailCall(() => ctx.imap.listMessages(acc, q.folder, q.page, q.pageSize, q.q || undefined)));
+    const page = await mailCall(() => ctx.imap.listMessages(acc, q.folder, q.page, q.pageSize, q.q || undefined));
+    const saved = ctx.store.driveSavedIds(acc.id);
+    res.json({
+      ...page,
+      items: page.items.map((m) => ({
+        ...m,
+        driveSaved: m.messageId !== null && saved.has(normalizeMessageId(m.messageId)),
+      })),
+    });
   });
 
   router.get('/messages/:uid', async (req, res) => {
@@ -193,6 +240,20 @@ export function mailRoutes(ctx: AppContext): Router {
     const body = z.object({ folder: folderSchema, uids: uidListSchema }).parse(req.body);
     await mailCall(() => ctx.imap.trashMessages(acc, body.folder, body.uids));
     res.json({ ok: true, count: body.uids.length });
+  });
+
+  // Endgueltig loeschen: nur im Papierkorb (prueft ImapService).
+  router.post('/messages/delete', async (req, res) => {
+    const acc = account(req);
+    const body = z.object({ folder: folderSchema, uids: uidListSchema }).parse(req.body);
+    await mailCall(() => ctx.imap.deleteMessages(acc, body.folder, body.uids));
+    res.json({ ok: true, count: body.uids.length });
+  });
+
+  router.post('/trash/empty', async (req, res) => {
+    const acc = account(req);
+    const count = await mailCall(() => ctx.imap.emptyTrash(acc));
+    res.json({ ok: true, count });
   });
 
   router.post('/messages/move', async (req, res) => {
@@ -247,7 +308,7 @@ export function mailRoutes(ctx: AppContext): Router {
       }
       if (body.mode === 'forward' && body.forwardAttachments) {
         p.attachments.forEach((a, index) => {
-          if (a.related === true) return;
+          if (isEmbeddedPart(a)) return;
           attachments.push({
             filename: attachmentName(p, index),
             contentType: a.contentType || 'application/octet-stream',

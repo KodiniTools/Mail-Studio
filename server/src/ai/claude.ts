@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { HttpError } from '../errors.js';
 
-export const AI_ACTIONS = ['summarize', 'reply', 'rewrite', 'translate', 'attachments'] as const;
+export const AI_ACTIONS = ['summarize', 'reply', 'rewrite', 'translate', 'attachments', 'compose', 'followup'] as const;
 export type AiAction = (typeof AI_ACTIONS)[number];
 
 export interface AiInput {
@@ -13,6 +13,8 @@ export interface AiInput {
   /** Zielsprache, z. B. "Englisch". */
   language?: string;
   tone?: string;
+  /** Empfaenger einer neuen Mail (fuer die Anrede). */
+  recipients?: string;
 }
 
 export interface AiMail {
@@ -33,7 +35,7 @@ export interface AiAttachmentSource {
   inline: boolean;
 }
 
-type Block = Anthropic.Messages.ContentBlockParam;
+export type Block = Anthropic.Messages.ContentBlockParam;
 
 export interface AttachmentSelection {
   blocks: Block[];
@@ -119,11 +121,11 @@ function escapeAttr(value: string): string {
 }
 
 /** Verhindert, dass Mailinhalt die umschliessenden Tags vorzeitig schliesst. */
-function neutralize(value: string): string {
+export function neutralize(value: string): string {
   return value.replace(/<\/?(email|attachment|draft|instruction)\b/gi, (m) => m.replace('<', '&lt;'));
 }
 
-function mailBlock(mail: AiMail): string {
+export function mailBlock(mail: AiMail): string {
   const body =
     mail.text.length > AI_LIMITS.maxMailChars
       ? `${mail.text.slice(0, AI_LIMITS.maxMailChars)}\n[... gekuerzt ...]`
@@ -232,6 +234,29 @@ export function buildPrompt(
       ].join(' ');
       maxTokens = 3000;
       break;
+    case 'compose':
+      if (!instruction) throw new HttpError(400, 'Bitte Stichworte fuer die neue E-Mail angeben.');
+      task = [
+        `Schreibe eine neue E-Mail im Namen von ${who} aus den Stichworten in <instruction>.`,
+        input.recipients?.trim() ? `Empfaenger: ${neutralize(input.recipients.trim())}.` : '',
+        language ? `Sprache: ${language}.` : 'Sprache: dieselbe wie die Stichworte.',
+        tone ? `Ton: ${tone}.` : 'Ton: freundlich und sachlich.',
+        'Ausgabeformat: erste Zeile "Betreff: <Betreff>", dann eine Leerzeile, dann der Nachrichtentext mit Anrede und Grussformel.',
+        'Keine Signatur mit Kontaktdaten anfuegen, die wird automatisch ergaenzt.',
+        draft ? 'In <draft> steht ein bestehender Entwurf, den du weiterentwickeln sollst.' : '',
+      ].join(' ');
+      break;
+    case 'followup':
+      if (!mail) throw new HttpError(400, 'Zum Nachfassen wird die gesendete E-Mail benoetigt.');
+      task = [
+        `Die E-Mail in <email> habe ich (${who}) geschrieben; bisher kam keine Antwort.`,
+        'Schreibe eine kurze, freundliche Nachfass-Mail an dieselben Empfaenger: Bezug auf meine Mail nehmen, das Anliegen in einem Satz wiederholen, hoeflich um Rueckmeldung bitten, nicht vorwurfsvoll.',
+        language ? `Sprache: ${language}.` : 'Sprache: dieselbe wie meine E-Mail.',
+        'Mit Anrede und Grussformel, ohne Signatur mit Kontaktdaten, ohne Betreffzeile. Hoechstens 80 Woerter.',
+        instruction ? 'Beachte zusaetzlich die Vorgabe in <instruction>.' : '',
+      ].join(' ');
+      maxTokens = 800;
+      break;
     default: {
       const never: never = input.action;
       throw new HttpError(400, `Unbekannte Aktion: ${String(never)}`);
@@ -245,6 +270,19 @@ export function buildPrompt(
   content.push(...attachmentBlocks);
   content.push({ type: 'text', text: `${task}${instruction}${draft}` });
   return { system, content, maxTokens };
+}
+
+/** Trennt die Betreffzeile vom Text, wie sie die Aktion "compose" liefert. */
+export function splitSubject(text: string): { subject: string | null; body: string } {
+  const match = /^\s*(?:Betreff|Subject|Re)\s*:\s*(.+?)\s*\r?\n+([\s\S]*)$/i.exec(text);
+  if (!match || !match[2]!.trim()) return { subject: null, body: text.trim() };
+  return {
+    subject: match[1]!
+      .replace(/^\*+|\*+$/g, '')
+      .trim()
+      .slice(0, 300),
+    body: match[2]!.trim(),
+  };
 }
 
 export interface AiRunner {

@@ -2,6 +2,7 @@
 import {
   ArrowLeft,
   Forward,
+  HardDrive,
   ImageOff,
   LoaderCircle,
   MailOpen,
@@ -18,6 +19,7 @@ import type { AttachmentInfo } from '@/types';
 import { formatAddress, formatFullDate, formatSize, forwardDraft, replyDraft } from '@/utils';
 import AiPanel from './AiPanel.vue';
 import AttachmentViewer from './AttachmentViewer.vue';
+import DriveSaveDialog from './DriveSaveDialog.vue';
 import MailFrame from './MailFrame.vue';
 
 const mail = useMailStore();
@@ -25,6 +27,7 @@ const auth = useAuthStore();
 
 const aiOpen = ref(false);
 const viewing = ref<AttachmentInfo | null>(null);
+const driveOpen = ref(false);
 const confirmTrash = ref(false);
 
 const msg = computed(() => mail.message);
@@ -34,6 +37,7 @@ watch(
   () => mail.selectedUid,
   () => {
     viewing.value = null;
+    driveOpen.value = false;
     confirmTrash.value = false;
   },
 );
@@ -132,6 +136,11 @@ async function trash(): Promise<void> {
                 <span class="shrink-0 text-muted-foreground">{{ formatSize(a.size) }}</span>
               </button>
             </li>
+            <li v-if="auth.features.drive">
+              <button class="btn btn-sm" title="Anhänge in Google Drive speichern" @click="driveOpen = true">
+                <HardDrive :size="14" :stroke-width="1.8" class="shrink-0 text-link" /> In Drive
+              </button>
+            </li>
           </ul>
 
           <div
@@ -163,7 +172,9 @@ async function trash(): Promise<void> {
       <AiPanel
         :account-id="mail.accountId"
         :message="msg"
+        :drive-enabled="auth.features.drive"
         @close="aiOpen = false"
+        @drive="driveOpen = true"
         @use-as-reply="(text) => reply(false, text)"
       />
     </div>
@@ -176,6 +187,15 @@ async function trash(): Promise<void> {
       :uid="msg.uid"
       :attachment="viewing"
       @close="viewing = null"
+    />
+
+    <DriveSaveDialog
+      v-if="driveOpen && msg && mail.accountId"
+      :key="`drive-${msg.uid}`"
+      :account-id="mail.accountId"
+      :message="msg"
+      @saved="mail.markDriveSaved([msg.uid])"
+      @close="driveOpen = false"
     />
   </section>
 </template>

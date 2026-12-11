@@ -17,6 +17,9 @@ const schema = z.object({
   MS_CLIENT_ID: z.string().default(''),
   MS_CLIENT_SECRET: z.string().default(''),
   MS_TENANT: z.string().default('common'),
+  /** Google Drive (Anhaenge speichern); OAuth-Client vom Typ Webanwendung. */
+  GOOGLE_CLIENT_ID: z.string().default(''),
+  GOOGLE_CLIENT_SECRET: z.string().default(''),
   /**
    * Welchen Proxys X-Forwarded-For geglaubt wird (Express "trust proxy").
    * Kommaliste aus loopback, linklocal, uniquelocal, IPs und CIDRs, oder Anzahl Hops, oder false.
@@ -48,6 +51,7 @@ export interface AppConfig {
   anthropicApiKey: string;
   anthropicModel: string;
   ms: { clientId: string; clientSecret: string; tenant: string };
+  google: { clientId: string; clientSecret: string };
   mailTlsInsecure: boolean;
   trustProxy: false | number | string;
 }
@@ -80,6 +84,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     anthropicApiKey: e.ANTHROPIC_API_KEY,
     anthropicModel: e.ANTHROPIC_MODEL,
     ms: { clientId: e.MS_CLIENT_ID, clientSecret: e.MS_CLIENT_SECRET, tenant: e.MS_TENANT },
+    google: { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET },
     mailTlsInsecure: e.MAIL_TLS_INSECURE === '1',
     trustProxy: parseTrustProxy(e.TRUST_PROXY),
   };

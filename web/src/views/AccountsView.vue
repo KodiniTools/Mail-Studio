@@ -6,6 +6,7 @@ import { api, ApiError } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useMailStore } from '@/stores/mail';
 import DesignEditor from '@/components/DesignEditor.vue';
+import DriveConnectCard from '@/components/DriveConnectCard.vue';
 import type { Account, MailDesign, Provider } from '@/types';
 import { defaultDesign } from '@/utils';
 
@@ -288,6 +289,8 @@ async function remove(a: Account): Promise<void> {
           </form>
         </div>
       </section>
+
+      <DriveConnectCard />
 
       <section class="card p-5" aria-label="Postfach verbinden">
         <h2 class="mb-4 flex items-center gap-2 text-[22px]">

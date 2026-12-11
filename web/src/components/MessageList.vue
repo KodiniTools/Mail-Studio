@@ -3,6 +3,8 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderInput,
+  HardDrive,
+  ListChecks,
   LoaderCircle,
   Paperclip,
   RefreshCw,
@@ -11,11 +13,43 @@ import {
   Trash2,
   X,
 } from 'lucide-vue-next';
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
+import type { DriveBulkMail } from '@/types';
+import { useAuthStore } from '@/stores/auth';
 import { useMailStore } from '@/stores/mail';
 import { displayName, folderLabel, formatListDate } from '@/utils';
+import DigestDialog from './DigestDialog.vue';
+import DriveBulkDialog from './DriveBulkDialog.vue';
 
 const mail = useMailStore();
+const auth = useAuthStore();
+const digestOpen = ref(false);
+
+/** Momentaufnahme der Auswahl, solange der Drive-Dialog offen ist. */
+const driveMails = ref<DriveBulkMail[] | null>(null);
+
+function openDriveBulk(): void {
+  const known = new Map(mail.items.map((m) => [m.uid, m]));
+  driveMails.value = [...mail.selection].map((uid) => {
+    const m = known.get(uid);
+    return {
+      uid,
+      subject: m?.subject ?? '',
+      hasAttachments: m ? m.hasAttachments : null,
+      driveSaved: m?.driveSaved === true,
+    };
+  });
+}
+
+function closeDriveBulk(saved: boolean): void {
+  driveMails.value = null;
+  if (saved) mail.clearSelection();
+}
+
+function openFromDigest(uid: number): void {
+  digestOpen.value = false;
+  void mail.openMessage(uid);
+}
 const searchText = ref(mail.query);
 
 watch(
@@ -32,6 +66,24 @@ function submitSearch(): void {
 function clearSearch(): void {
   searchText.value = '';
   void mail.search('');
+}
+
+/** Offene Rueckfrage vor dem endgueltigen Loeschen: markierte Mails oder der ganze Papierkorb. */
+const confirmDelete = ref<'selected' | 'all' | null>(null);
+
+const cancelDeleteBtn = ref<HTMLButtonElement | null>(null);
+watch(confirmDelete, async (open) => {
+  if (!open) return;
+  // Fokus auf „Abbrechen“: Enter loescht nicht versehentlich, Escape schliesst.
+  await nextTick();
+  cancelDeleteBtn.value?.focus();
+});
+
+async function runConfirmedDelete(): Promise<void> {
+  const what = confirmDelete.value;
+  confirmDelete.value = null;
+  if (what === 'selected') await mail.bulkDelete();
+  else if (what === 'all') await mail.emptyTrash();
 }
 
 function isTrashFolder(): boolean {
@@ -101,6 +153,20 @@ function isSentFolder(): boolean {
         <button
           type="button"
           class="btn btn-icon"
+          :title="
+            auth.features.ai
+              ? 'Überblick über ungelesene Nachrichten'
+              : 'ANTHROPIC_API_KEY ist auf dem Server nicht gesetzt'
+          "
+          aria-label="Überblick über ungelesene Nachrichten"
+          :disabled="!auth.features.ai || !mail.accountId"
+          @click="digestOpen = true"
+        >
+          <ListChecks :size="17" :stroke-width="1.8" class="text-link" />
+        </button>
+        <button
+          type="button"
+          class="btn btn-icon"
           title="Aktualisieren"
           aria-label="Aktualisieren"
           :disabled="mail.listLoading"
@@ -129,6 +195,18 @@ function isSentFolder(): boolean {
         <span v-if="mail.selectedCount === 0">Alle markieren</span>
         <span v-else class="text-foreground">{{ mail.selectedCount }} ausgewählt</span>
       </label>
+      <div v-if="mail.selectedCount === 0 && isTrashFolder()" class="ml-auto flex items-center gap-1.5">
+        <LoaderCircle v-if="mail.bulkBusy" :size="16" class="spin text-muted-foreground" />
+        <button
+          type="button"
+          class="btn btn-ghost btn-danger !h-8 !px-2.5"
+          :disabled="mail.bulkBusy"
+          data-test="empty-trash"
+          @click="confirmDelete = 'all'"
+        >
+          <Trash2 :size="16" :stroke-width="1.8" /> Papierkorb leeren
+        </button>
+      </div>
       <template v-if="mail.selectedCount > 0">
         <div class="ml-auto flex items-center gap-1.5">
           <LoaderCircle v-if="mail.bulkBusy" :size="16" class="spin text-muted-foreground" />
@@ -143,6 +221,30 @@ function isSentFolder(): boolean {
           >
             <Trash2 :size="16" :stroke-width="1.8" class="text-link" />
             <span class="hidden sm:inline">Löschen</span>
+          </button>
+          <button
+            v-if="isTrashFolder()"
+            type="button"
+            class="btn btn-ghost btn-danger !h-8 !px-2.5"
+            :disabled="mail.bulkBusy"
+            title="Markierte Nachrichten endgültig löschen"
+            data-test="bulk-delete"
+            @click="confirmDelete = 'selected'"
+          >
+            <Trash2 :size="16" :stroke-width="1.8" />
+            <span class="hidden sm:inline">Endgültig löschen</span>
+          </button>
+          <button
+            v-if="auth.features.drive"
+            type="button"
+            class="btn btn-ghost !h-8 !px-2.5"
+            :disabled="mail.bulkBusy"
+            title="Anhänge der markierten Mails in Google Drive speichern"
+            data-test="bulk-drive"
+            @click="openDriveBulk"
+          >
+            <HardDrive :size="16" :stroke-width="1.8" class="text-link" />
+            <span class="hidden sm:inline">In Drive</span>
           </button>
           <label class="relative flex items-center" title="Verschieben nach">
             <FolderInput
@@ -189,11 +291,18 @@ function isSentFolder(): boolean {
         <li
           v-for="m in mail.items"
           :key="m.uid"
-          class="flex items-stretch border-b border-border transition-colors hover:bg-secondary"
+          class="flex items-stretch border-b border-border transition-colors"
           :class="[
-            mail.selectedUid === m.uid || mail.selection.has(m.uid) ? 'bg-muted' : '',
+            m.driveSaved
+              ? mail.selectedUid === m.uid || mail.selection.has(m.uid)
+                ? 'drive-saved drive-saved-active'
+                : 'drive-saved'
+              : mail.selectedUid === m.uid || mail.selection.has(m.uid)
+                ? 'bg-muted hover:bg-secondary'
+                : 'hover:bg-secondary',
             m.seen ? '' : 'border-l-[3px] border-l-accent',
           ]"
+          :data-drive-saved="m.driveSaved ? 'true' : undefined"
         >
           <label class="flex shrink-0 cursor-pointer items-start pl-4 pr-1 pt-[15px]">
             <input
@@ -232,6 +341,13 @@ function isSentFolder(): boolean {
                 class="shrink-0 text-link"
                 aria-label="Beantwortet"
               />
+              <HardDrive
+                v-if="m.driveSaved"
+                :size="14"
+                :stroke-width="1.8"
+                class="shrink-0 text-success"
+                aria-label="Anhänge in Drive gespeichert"
+              />
               <Paperclip
                 v-if="m.hasAttachments"
                 :size="14"
@@ -267,5 +383,57 @@ function isSentFolder(): boolean {
         </button>
       </div>
     </div>
+    <DigestDialog
+      v-if="digestOpen && mail.accountId"
+      :account-id="mail.accountId"
+      :folder="mail.folder"
+      :folder-label="mail.currentFolder ? folderLabel(mail.currentFolder) : mail.folder"
+      :unseen="mail.currentFolder?.unseen ?? null"
+      @close="digestOpen = false"
+      @open="openFromDigest"
+    />
+    <div
+      v-if="confirmDelete"
+      class="fixed inset-0 z-50 flex items-start justify-center bg-black/70 p-4 pt-[20vh]"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirm-delete-title"
+      data-test="confirm-delete"
+      @click.self="confirmDelete = null"
+      @keydown.esc="confirmDelete = null"
+    >
+      <div class="card w-full max-w-[440px] space-y-3 p-5" style="box-shadow: var(--menu-shadow)">
+        <h2 id="confirm-delete-title" class="text-[19px]">
+          {{
+            confirmDelete === 'all'
+              ? 'Papierkorb leeren?'
+              : mail.selectedCount === 1
+                ? '1 Nachricht endgültig löschen?'
+                : `${mail.selectedCount} Nachrichten endgültig löschen?`
+          }}
+        </h2>
+        <p class="text-[14px] text-muted-foreground">
+          <template v-if="confirmDelete === 'all'">
+            Alle {{ mail.currentFolder?.total ?? mail.total }} Nachrichten im Papierkorb werden vom Mailserver entfernt.
+          </template>
+          Das lässt sich nicht rückgängig machen.
+        </p>
+        <div class="flex justify-end gap-2">
+          <button ref="cancelDeleteBtn" type="button" class="btn" @click="confirmDelete = null">Abbrechen</button>
+          <button type="button" class="btn btn-danger" data-test="confirm-delete-ok" @click="runConfirmedDelete">
+            <Trash2 :size="16" :stroke-width="1.8" />
+            {{ confirmDelete === 'all' ? 'Papierkorb leeren' : 'Endgültig löschen' }}
+          </button>
+        </div>
+      </div>
+    </div>
+    <DriveBulkDialog
+      v-if="driveMails && mail.accountId"
+      :account-id="mail.accountId"
+      :folder="mail.folder"
+      :mails="driveMails"
+      @saved="(uid) => mail.markDriveSaved([uid])"
+      @close="closeDriveBulk"
+    />
   </section>
 </template>

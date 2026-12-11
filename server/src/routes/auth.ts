@@ -20,7 +20,7 @@ export function authRoutes(ctx: AppContext): Router {
     res.json({
       authenticated: isAuthenticated(req, config, store),
       setupDone: store.getAuth() !== null,
-      features: { ai: ctx.ai.isConfigured(), microsoft: ctx.msOauth.isConfigured() },
+      features: { ai: ctx.ai.isConfigured(), microsoft: ctx.msOauth.isConfigured(), drive: ctx.drive.isConfigured() },
     });
   });
 
