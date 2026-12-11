@@ -195,6 +195,9 @@ export function buildPrompt(
           ? 'Der gewuenschte Inhalt der Antwort steht in <instruction>.'
           : 'Es gibt keine inhaltliche Vorgabe: beantworte offene Fragen, soweit das ohne erfundene Angaben geht, und nutze sonst Platzhalter.',
         draft ? 'In <draft> steht ein bestehender Entwurf, den du weiterentwickeln sollst.' : '',
+        attachmentBlocks.length
+          ? 'Die mitgeschickten Anhaenge gehoeren zur E-Mail: lies sie und beziehe ihren Inhalt (Betraege, Fristen, Nummern, Fragen, Unstimmigkeiten) direkt in die Antwort ein. Keine getrennte Auswertung der Anhaenge, nur die Antwort.'
+          : '',
       ].join(' ');
       break;
     case 'rewrite':
@@ -221,7 +224,10 @@ export function buildPrompt(
         throw new HttpError(400, 'Diese E-Mail hat keine auswertbaren Anhaenge (PDF, Bild oder Text).');
       }
       task = [
-        `Werte die Anhaenge der E-Mail auf ${language || 'Deutsch'} aus.`,
+        'Werte die Anhaenge der E-Mail aus.',
+        language
+          ? `Sprache: ${language}.`
+          : 'Sprache: dieselbe wie die E-Mail; ist der Mailtext leer oder ohne erkennbare Sprache, die Sprache der Anhaenge.',
         'Pro Anhang: worum es geht, die wichtigsten Angaben (Betraege, Fristen, Namen, Nummern) und was daraus fuer mich folgt.',
         'Wenn etwas unleserlich ist oder im Widerspruch zum Mailtext steht, sage es.',
         instruction ? 'Beachte zusaetzlich die Frage oder Vorgabe in <instruction>.' : '',
